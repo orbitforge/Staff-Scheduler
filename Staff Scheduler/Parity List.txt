@@ -1,0 +1,176 @@
+ Rule ID | Legacy source file | Legacy function | Rule name | Category | Inputs read | Output effect | Deterministic or RNG-affected | Priority / ordering dependencies | User-visible consequence if wrong | Proposed Swift owner | Required test fixture(s) | Status | Ambiguity / mismatch notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SCH​-001 | schedulerUtils.ts | calculate​Running​Stats | Running fairness state derivation | persistence/orchestration behavior | Existing Day​Schedule[], Staff[], weeks, assignment hours, Saturday dates, positions | Produces per-staff totals, weekly counts/hours, Saturday counts, pct1​/pct6, current streak, last Saturday index used by later rules | Deterministic | Must run before every scoring or regeneration step; later rules assume exact counters | All fairness, cap, Saturday, and streak logic drifts | Schedule​State​Accumulator​.accumulate(days​:staff​:weeks:) | F01, F06, F07, F08, F15 | Confirmed | This is not a policy rule itself, but parity depends on reproducing its exact state model |
+| SCH​-002 | schedulerUtils.ts | generate​Day​Assignments | Closed-day detection | hard constraint | Daily​Constraint​[day​Of​Week] | If no constraints for that weekday, marks day is​Closed = true and emits no assignments | Deterministic | Happens before role generation | Native app may schedule closed Sundays or render wrong closed state | Daily​Requirement​Resolver​.is​Closed(day​Of​Week​:constraints:) | F01, F14 | Confirmed | None |
+| SCH​-003 | schedulerUtils.ts | generate​Day​Assignments | Per-role coverage generation | hard constraint | Daily​Constraint, role​Type in [​RN​,​PCT], required count | Generates exactly count positions per role unless fallback exhausts and emits UNFILLED | Deterministic except downstream candidate choice | Depends on daily constraints and fallback rules | Wrong number of RN/PCT slots | Day​Assignment​Generator​.generate​Role​Assignments(...) | F01, F11, F14 | Confirmed | None |
+| SCH​-004 | schedulerUtils.ts | generate​Schedule, regenerate​Day, regenerate​Week | Lock preservation with invalidation to UNFILLED | persistence/orchestration behavior | existing​Schedule, lock​Saturdays, lock​RNs, lock​PCTs, current staff validity on date | Preserves locked assignments only if still valid; otherwise replaces with staff​Id = unfilled, label = ​UNFILLED | Deterministic | Runs before new generation; affects available preserved assignments | Locked schedules appear to “change randomly” or invalid assignees stay assigned | Locked​Assignment​Preserver​.preserve​Valid​Assignments(...) | F10, F13 | Confirmed | Important: invalid preserved assignments are not silently dropped; they become visible holes |
+| SCH​-005 | schedulerUtils.ts | generate​Schedule | Saturday-first generation | persistence/orchestration behavior | start​Date, weeks, all Saturday indices | Generates Saturdays before weekdays so Saturday fairness feeds later weekday state | Deterministic except scoring RNG | Must happen before weekday generation | Saturday distribution and later weekly patterns drift substantially | Schedule​Generator​.generate(all​Days:, ordering: .saturday​First) | F08, F09, F01 | Confirmed | This is a major parity dependency, not just an optimization |
+| SCH​-006 | schedulerUtils.ts | generate​Day​Assignments | Role eligibility filter | hard constraint | Staff​.role, requested role | Only staff of matching role are eligible | Deterministic | First candidate filter | RN/PCT cross-assignment corruption | Eligibility​Filter​.filter​By​Role(...) | F01 | Confirmed | None |
+| SCH​-007 | schedulerUtils.ts | generate​Day​Assignments | Blocked weekday with requested-day-on override | hard constraint | blocked​Days, requested​Days​On, day​Of​Week, date​String | Blocked weekday excludes staff unless same exact date was explicitly requested to work | Deterministic | Precedes weight scoring; also reused in swaps and coverage validation | Staff wrongly excluded or wrongly scheduled on blocked days | Availability​Rule​.is​Eligible​On​Blocked​Day(...) | F03, F04, F12, F14 | Confirmed | This is a true hard filter; UI wording does not fully highlight the override behavior |
+| SCH​-008 | schedulerUtils.ts | generate​Day​Assignments | Requested day off hard block in normal eligibility | hard constraint | unavailable​Dates, date​String | Excludes staff from normal candidate pool on PTO dates | Deterministic | Precedes all weights; fallback can later override | PTO may be silently denied or never denied when it should be flagged | Availability​Rule​.is​Available(date:) | F03, F11, F12, F14 | Confirmed | In fallback, PTO becomes overridable with alert; see SCH​-025 |
+| SCH​-009 | schedulerUtils.ts | generate​Day​Assignments | PCT weekly cap hard filter | hard constraint | role​Type, weekly count from running stats, prefer​Three​Days, want​Extra​Shifts, requested​Days​On | PCT is filtered out after 3 or 4 shifts unless want​Extra​Shifts or explicit requested day on | Deterministic | Applied before scoring; fallback can later override as alert | Overworked PCTs or underused requested-day overrides | Weekly​Limit​Rule​.filter​PCTCandidates(...) | F06, F11 | Confirmed | Cap is hard in normal path, soft/overridable in fallback |
+| SCH​-010 | schedulerUtils.ts | generate​Day​Assignments | One shift per person per day | hard constraint | Current assignments, available​For​Day | Once selected for a position, staff are removed from remaining positions that day | Deterministic except which first position they got | Depends on position order and scoring | Double-booked worker in same day | Day​Assignment​Generator​.remove​Chosen​Candidate(...) | F01, F11 | Confirmed | Also enforced in swap validation |
+| SCH​-011 | schedulerUtils.ts | generate​Day​Assignments | PCT opener qualification | hard constraint | role​Type, position == 1, can​Open | Position 1 only allows PCTs with can​Open !== false | Deterministic | Applied after position order chosen, before scoring | Unqualified opener assignments | Qualification​Rule​.filter​Opener​Candidates(...) | F02, F12 | Confirmed | None |
+| SCH​-012 | schedulerUtils.ts | generate​Day​Assignments | PCT closer qualification with weekday split | hard constraint | day​Of​Week, position, can​Close; TTS closer is 3, MWF closer is 6 | Tue/Thu/Sat use PCT 3 as closer; Mon/Wed/Fri use PCT 6 | Deterministic | Applied before scoring and in swaps/fallbacks | Wrong staff allowed to close; requested close preference lands on wrong slot | Qualification​Rule​.filter​Closer​Candidates(day​Of​Week​:position:) | F02, F04, F12 | Confirmed | UI text in StaffEditor.tsx says “Can Close (Assign to PCT 6)”, which mismatches TTS behavior |
+| SCH​-013 | schedulerUtils.ts | calculate​Weight | Float-day super-priority | weighted preference | is​Float, float​Days, day​Of​Week | Returns enormous weight and effectively forces assignment on float days if otherwise eligible | RNG-affected only by tiny random tail | Applied at top of weight calculation | Float staff not consistently covering designated days | Candidate​Scorer​.score​Float​Priority(...) | F05, F09 | Confirmed | Code comment says “guaranteed,” but explicit PTO and qualification rules still block them |
+| SCH​-014 | schedulerUtils.ts | calculate​Weight | Requested-day-on weighting | weighted preference | requested​Days​On, date, preference, role​Pos, TTS-vs-MWF closer mapping | Adds huge weight for exact requested day; adds strongest boost for matching open/close slot; smaller boost for working wrong slot on requested day | RNG-affected only as tie-break | Depends on correct closer-position mapping | Requested work-days or open/close requests ignored | Candidate​Scorer​.score​Requested​Day​On(...) | F04, F02 | Confirmed | UI label “close” again hides TTS closer = 3 |
+| SCH​-015 | schedulerUtils.ts | calculate​Weight | Fallback penalties for technically invalid candidates | fallback rule | unavailable​Dates, blocked​Days, requested​Days​On | In fallback pool, PTO gets massive negative score, blocked weekday gets smaller negative score | RNG-affected if candidates tie after penalties | Only matters in fallback search | Wrong alert candidate chosen among bad options | Fallback​Scorer​.score​Constraint​Violations(...) | F11 | Confirmed | This is not a filter; it ranks “least bad” invalid candidates |
+| SCH​-016 | schedulerUtils.ts | calculate​Weight | Critical-availability weekly necessity boost | weighted preference | Current date, week start, weekly open days by role, blocked days, PTO dates, requested-day override, target shifts | If worker has potential​Shifts <= target​Shifts, gives major boost so they cannot “afford” to miss today | Deterministic | Depends on open-day constraints and target calculation | Staff with limited availability get underscheduled | Candidate​Scorer​.score​Critical​Availability(...) | F03, F06 | Confirmed | This is one of the easiest rules to lose because it scans the whole week each time |
+| SCH​-017 | schedulerUtils.ts | calculate​Weight | RN third-consecutive-day penalty | weighted preference | role, current​Streak | Penalizes RN on streak 3+ | Deterministic | Depends on running streak state | RNs may work long blocks they currently avoid | Candidate​Scorer​.score​RNConsecutive​Days(...) | F07 | Confirmed | Settings​Modal presents this as a rule but it is a weighted penalty, not an absolute block |
+| SCH​-018 | schedulerUtils.ts | calculate​Weight | RN weekly 3-shift target weighting | weighted preference | role, weekly count, want​Extra​Shifts | Boosts RNs below 3 shifts; penalizes above 3, with milder penalty if they want extra | Deterministic | Depends on weekly counts | RN weekly load distribution drifts | Candidate​Scorer​.score​RNWeekly​Target(...) | F07 | Confirmed | Later RN validation adds a harder retry gate |
+| SCH​-019 | schedulerUtils.ts | calculate​Weight | PCT below-target boost | weighted preference | role, weekly count, target 3/4, total hours | Large boost for PCTs under target, extra boost for how far below target they are, then subtracts total hours | Deterministic | Depends on running stats and target | Under-target techs do not get filled first | Candidate​Scorer​.score​PCTNeed(...) | F06 | Confirmed | None |
+| SCH​-020 | schedulerUtils.ts | calculate​Weight | PCT at/over-target penalty with extra-shift branch | weighted preference | role, weekly count, target, want​Extra​Shifts, total hours | Huge penalty after target if no extra-shifts flag; mild positive/less harsh path if extra-shifts is true | Deterministic | Works with hard cap filter and fallback | Techs may absorb too many extra shifts or be starved | Candidate​Scorer​.score​PCTOver​Target(...) | F06, F11 | Confirmed | Must coexist with SCH​-009; normal path filter already excludes many of these cases |
+| SCH​-021 | schedulerUtils.ts | calculate​Weight | Prefer four consecutive days | weighted preference | role, prefer​Four​Days​In​ARow, current​Streak | Boosts continuing streaks 1-3; heavily penalizes day 5+ | Deterministic | Depends on streak derivation | Users lose desired compact work blocks | Candidate​Scorer​.score​Four​In​ARow​Preference(...) | F06 | Confirmed | Preference only applies to PCTs in code |
+| SCH​-022 | schedulerUtils.ts | calculate​Weight | Max-two-consecutive preference | weighted preference | max​Two​Consecutive, current​Streak | Penalizes assigning a 3rd consecutive day | Deterministic | Depends on streak state | Staff who opt out of long streaks still get long streaks | Candidate​Scorer​.score​Max​Two​Consecutive(...) | F06, F07 | Confirmed | Applies to any role with the preference set |
+| SCH​-023 | schedulerUtils.ts | calculate​Weight | Global hours fairness penalty | weighted preference | total​Hours | Subtracts total assigned hours to favor lower-hour staff globally | Deterministic | Layered with all other weights | Long-term hours balance drifts even if shift counts look okay | Candidate​Scorer​.score​Global​Hours​Fairness(...) | F01, F15 | Confirmed | None |
+| SCH​-024 | schedulerUtils.ts | calculate​Weight | Saturday fairness and minimums | weighted preference | is​Sat, role, sat​Count, maximize​Saturdays, last​Saturday​Index | PCTs under 2 Saturdays get huge boost; non-maximizers strongly penalized by sat count; maximizers mildly prefer more Saturdays; RNs penalized for consecutive Saturdays and by sat totals | Deterministic | Depends on Saturday-first generation and running stats | Saturday rotation becomes visibly different | Candidate​Scorer​.score​Saturday​Fairness(...) | F08, F07 | Confirmed | Settings​Modal calls PCT minimum of 2 Saturdays “hard”; code implements it as a huge weight, not an absolute rule |
+| SCH​-025 | schedulerUtils.ts | calculate​Weight, generate​Day​Assignments | PCT position fairness for PCT 1 and PCT 6 | weighted preference | role​Pos, running pct1, pct6 counts | Heavily penalizes repeated assignment to opener (1) and MWF closer (6) | Deterministic | Depends on rolePos and counters | Same people keep getting opener/closer slots | Candidate​Scorer​.score​Position​Fairness(...) | F02, F15 | Confirmed | No equivalent fairness exists for TTS closer PCT 3; that asymmetry is real source behavior |
+| SCH​-026 | schedulerUtils.ts | generate​Day​Assignments, calculate​Weight | RNG tie-break and randomized position order | weighted preference | Math​.random() in position shuffle and final weight jitter | Introduces non-determinism in slot order and near-tie candidate selection | RNG-affected | Position shuffle occurs before request-priority sort; random weight added after all score terms | Native engine cannot match PWA outputs fixture-for-fixture without seeded RNG | Scheduler​RNG, Position​Order​Randomizer​.shuffle(...), Candidate​Scorer​.random​Jitter(...) | F01, F08 | Confirmed | Swift rebuild should inject a seedable RNG for parity tests |
+| SCH​-027 | schedulerUtils.ts | generate​Day​Assignments | Requested open/close positions sorted first | weighted preference | positions, requested​Days​On, date​String, TTS-vs-MWF closer mapping | After shuffle, positions with more explicit request matches are evaluated first | RNG-affected because shuffle precedes stable request sort | Must happen before per-position candidate selection | Requested open/close matches hit wrong slot even when staff are available | Position​Priority​Resolver​.sort​By​Explicit​Requests(...) | F04, F02 | Confirmed | This is subtle and easy to omit if only candidate scoring is ported |
+| SCH​-028 | schedulerUtils.ts | generate​Day​Assignments | Least-bad fallback assignment with alert reason | fallback rule | All staff of role not already working, qualifications, weight penalties, actual invalidity reason | If no normal candidate exists, schedules fallback candidate and sets is​Alert plus message: PTO, blocked day, or weekly limit | RNG-affected through fallback scoring ties | Runs only after normal pool empty | Native app may show fewer alerts, different alerts, or more UNFILLED slots than PWA | Fallback​Assignment​Resolver​.select​Candidate(...) | F11 | Confirmed | Alert reason precedence is PTO first, blocked day second, otherwise weekly limit |
+| SCH​-029 | schedulerUtils.ts | generate​Day​Assignments | Unfilled-slot fallback | fallback rule | No valid normal or fallback candidate | Emits Assignment with staff​Id = unfilled, label = ​UNFILLED | Deterministic | Last resort after fallback search | Slot count displays wrong if holes are suppressed or backfilled differently | Fallback​Assignment​Resolver​.make​Unfilled(...) | F11, F14 | Confirmed | None |
+| SCH​-030 | schedulerUtils.ts | balance​Schedule | Weekly PCT rebalance | post-processing rule | Whole schedule, weekly counts, targets, availability, requested-day override, qualifications, Saturdays skipped | Reassigns weekday PCT shifts from “rich” staff to under-target staff, up to 5 passes per week | Deterministic on existing schedule state | Runs after initial generation, before weekend smoothing | Final schedule fairness differs even if initial greedy assignments match | Weekly​PCTBalancer​.balance(schedule​:staff:) | F06, F08 | Confirmed | Only PCTs are rebalanced; Saturdays are explicitly skipped |
+| SCH​-031 | schedulerUtils.ts | find​And​Execute​Swap, apply​Weekend​Smoothing | Weekend smoothing for Saturday-working PCTs | post-processing rule | Current days, PCT roster, Saturday assignments, swap eligibility, float days, qualifications, adjacent work blocks | If a PCT works Saturday, first tries to give Sun+Mon off; if that fails, rolls back and tries Sat+Sun off | Deterministic | Runs after weekly rebalance; relies on clone/rollback semantics | Weekend patterns visibly differ from PWA, especially around Saturday workers | Weekend​Smoother​.apply(days​:staff:) | F09, F05, F02 | Confirmed | This is policy-heavy but implicit; not surfaced in UI |
+| SCH​-032 | schedulerUtils.ts | find​And​Execute​Swap | Weekend-smoothing swap candidate ranking | post-processing rule | Candidate swaps, whether moving tech B would break their block (b​Off​Prev || b​Off​Next) | Sorts swap options preferring those that do not break tech B’s work block | Deterministic | Internal to weekend smoothing | Weekend smoothing outcomes differ even if smoothing exists | Weekend​Swap​Resolver​.rank​Candidates(...) | F09 | Confirmed | Variable name breaks​Block is counterintuitive; sort prefers false |
+| SCH​-033 | schedulerUtils.ts | validate​RNBalance, generate​Schedule | RN weekly balance validity gate | post-processing rule | Weekly RN counts in generated schedule | Rejects schedule if any week has some RN >3 and another RN <3 | Deterministic | Checked after rebalance and weekend smoothing | Schedule may look “valid” but PWA would have regenerated it | RNBalance​Validator​.is​Acceptable(...) | F07 | Confirmed | This is stricter than pure weighting and creates retry behavior |
+| SCH​-034 | schedulerUtils.ts | generate​Schedule | Retry loop with last-attempt acceptance | persistence/orchestration behavior | MAX​_​RETRIES = 20, generation pipeline, RN validation result | Repeats full generation up to 20 times; returns first RN-valid schedule or final attempt | RNG-affected because each attempt can differ | Wraps all generation phases | Native app may reject/accept different schedules or feel “less shuffled” | Schedule​Generator​.generate​With​Retries(...) | F07, F01 | Confirmed | Rebuild should preserve retry count or document deliberate change |
+| SCH​-035 | schedulerUtils.ts | regenerate​Day | Single-day regeneration | persistence/orchestration behavior | Current schedule, day​Index, lock flags, staff validity, running stats | Clears unlocked assignments for that day, preserves valid locked ones, regenerates that day against current schedule state | Deterministic except scoring RNG | Uses current schedule’s other days as stats context | “Regenerate day” yields different fairness than PWA | Regeneration​Service​.regenerate​Day(...) | F10 | Confirmed | Does not rebalance whole schedule afterward |
+| SCH​-036 | schedulerUtils.ts | regenerate​Week | Single-week regeneration | persistence/orchestration behavior | Current schedule, week​Index, lock flags, Saturday handling, current stats | Clears unlocked week assignments, regenerates Saturday first, then weekdays, then runs full balance and weekend smoothing | Deterministic except scoring RNG | Must preserve same ordering and preserve/clear semantics | “Regenerate week” diverges sharply from PWA | Regeneration​Service​.regenerate​Week(...) | F10, F09, F06 | Confirmed | It runs full balance​Schedule, not a local-only rebalance despite comment uncertainty |
+| SCH​-037 | schedulerUtils.ts | swap​Shifts | Swap role-equality gate | hard constraint | Source and target assignments | Rejects swaps between different roles | Deterministic | First swap validation | User can make impossible RN/PCT swaps | Shift​Swap​Validator​.validate​Role​Match(...) | F12 | Confirmed | None |
+| SCH​-038 | schedulerUtils.ts | swap​Shifts | Swap double-booking prevention | hard constraint | Source/target day assignments, involved staff IDs | Rejects swap if moving either person would make them work twice same day | Deterministic | After assignment lookup, before availability checks | Manual swaps create duplicate same-day shifts | Shift​Swap​Validator​.validate​Single​Shift​Per​Day(...) | F12 | Confirmed | Mirrors generation constraint |
+| SCH​-039 | schedulerUtils.ts | swap​Shifts | Swap availability and qualification validation | hard constraint | Target/source date, PTO, blocked days with requested-day override, opener/closer qualifications with TTS-vs-MWF split | Rejects swaps that violate PTO, recurring block, opener, or closer rules | Deterministic | Reuses same day-of-week semantics as generation | User can force invalid assignments via swap | Shift​Swap​Validator​.validate​Availability​And​Qualifications(...) | F12, F02, F03, F04 | Confirmed | Error text itself is user-visible parity surface |
+| SCH​-040 | schedulerUtils.ts | swap​Shifts | Swap execution clears alerts | persistence/orchestration behavior | New source/target assignments after swap | Performs deep clone, swaps staff​Id, clears is​Alert and alert​Message on both swapped assignments | Deterministic | Only on successful swap | Old alert badges may linger after manual correction | Shift​Swap​Service​.execute​And​Clear​Alerts(...) | F12 | Confirmed | Labels are not recomputed from names; still role-position style |
+| SCH​-041 | schedulerUtils.ts | calculate​Stats | Stats aggregation for dashboard | persistence/orchestration behavior | Final schedule, staff list, hours, positions, difference​In​Calendar​Weeks | Produces total shifts, hours, Saturdays, pct1​/pct6, per-week shift/hour/Saturday counts | Deterministic | Uses final post-processed schedule | Stats panel no longer matches generated assignments | Fairness​Stats​Calculator​.calculate(...) | F15, F08 | Confirmed | Uses week​Starts​On: 0; preserve same week indexing |
+| SCH​-042 | schedulerUtils.ts | validate​Coverage | Coverage shortage detection | persistence/orchestration behavior | Start date, weeks, staff, constraints, PTO, blocked days with requested-day override | Emits Coverage​Issue when available staff of a role are fewer than required; includes PTO and blocked staff names | Deterministic | Separate from generation; computed from raw availability, not actual schedule | Alert dashboard diverges from PWA and PTO warnings differ | Coverage​Validator​.validate(...) | F14, F03, F04 | Confirmed | It does not consider weekly caps or actual chosen schedule, only availability capacity |
+| ORCH​-001 | App.tsx | top-level use​Memo / state selection | manual​Schedule overrides generated schedule | persistence/orchestration behavior | manual​Schedule, generated​Schedule | UI always renders persisted/manual schedule if present | Deterministic | Downstream of load/import/regen/swap | Native app may silently discard manual edits on relaunch or after regen | Schedule​Workspace​View​Model​.current​Schedule | F13, F10 | Confirmed | This is central behavioral parity, not just storage detail |
+| ORCH​-002 | App.tsx | mount load effect | Persisted settings and schedule hydration | persistence/orchestration behavior | settings​Service, schedule​Service, saved ISO dates | On launch, restores settings and saved schedule; converts date strings back to Date objects | Deterministic | Must happen before generation is treated as authoritative | Launch state differs from PWA | App​Repository​.load​Workspace​State() | F13 | Confirmed | Date rehydration is mandatory |
+| ORCH​-003 | App.tsx | generated-schedule invalidation effect | Manual schedule invalidation on global-input change | persistence/orchestration behavior | start​Date, staff, constraints, shift​Hours, is​Initializing, is​Importing​Ref, generated​Schedule | Clears manual​Schedule and deletes saved schedule whenever global generation inputs change, unless import bypass flag is set | Deterministic | Runs after generated schedule changes | Users see stale manual schedules persist when PWA would clear them, or lose imported schedule incorrectly | Schedule​Workspace​Coordinator​.invalidate​Manual​Schedule​If​Inputs​Changed() | F13 | Confirmed | Highly parity-critical and easy to miss |
+| ORCH​-004 | App.tsx | manual-schedule save effect | Auto-save manual schedule snapshots | persistence/orchestration behavior | manual​Schedule | Persists current manual schedule whenever it changes | Deterministic | Downstream of regen, swap, import | Edits disappear after relaunch | Schedule​Repository​.save​Current​Schedule(...) | F13, F10, F12 | Confirmed | Saves only manual schedule, not generated schedule |
+| ORCH​-005 | App.tsx | import handler | Full-schedule import bypasses invalidation | persistence/orchestration behavior | JSON parsed schedule, is​Importing​Ref, set​Start​Date, set​Manual​Schedule | Import sets bypass flag, updates start date and manual schedule, saves imported schedule, avoids clearing effect on same cycle | Deterministic | Depends on ORCH​-003 | Imported configured schedules vanish immediately in native app | Schedule​Import​Coordinator​.import​Full​Schedule(...) | F13 | Confirmed | This behavior is orchestration-specific, not obvious from scheduling engine |
+| ORCH​-006 | dataUtils.ts | parse​Full​Schedule​JSON | Full schedule JSON contract | persistence/orchestration behavior | JSON start​Date, weeks, days[], assignment payloads | Accepts full schedule if structure valid; converts date strings to Date; does not revalidate assignments against current roster | Deterministic | Used by ORCH​-005 | Import compatibility breaks or imported invalid assignments get “fixed” unexpectedly | Schedule​Block​Codec​.decode(...) | F13 | Confirmed | Deliberately permissive; parity means decode first, validate later only if explicitly designed |
+| ORCH​-007 | staffService.ts | import​Staff​Json | Bulk roster import contract | persistence/orchestration behavior | Raw JSON staff array | Replaces entire staff DB after only basic validation of id​/name​/role; preserves arbitrary fields as given | Deterministic | Used by bulk import modal | Native roster import may “improve” malformed data the PWA currently accepts | Staff​Roster​Codec​.decode​Loose​And​Replace​All(...) | F13 | Confirmed | This differs from unused stricter parser in data​Utils​.ts; source-of-truth import path is the loose one |
+| ORCH​-008 | App.tsx | regenerate, handle​Regenerate​Day, handle​Regenerate​Week | Manual regeneration creates manual schedule | persistence/orchestration behavior | Current schedule plus lock flags and regen salt | All explicit regenerate actions write into manual​Schedule, not generated baseline | RNG-affected via engine | Depends on all scheduling rules | User-triggered reshuffles do not persist or compare wrong baseline | Schedule​Workspace​View​Model​.regenerate​All​/day​/week | F10, F13 | Confirmed | regen​Salt increments but current engine call only uses it as a parameter placeholder |
+
+A. Proposed Swift Type / Function Map
+• Schedule​Generator
+   • generate​With​Retries(start​Date​:weeks​:staff​:constraints​:shift​Hours​:locks​:existing​Schedule​:rng:)
+   • generate​All​Days(...)
+• Day​Assignment​Generator
+   • generate​Day(date​:day​Index​:staff​:constraints​:shift​Hours​:running​Stats​:existing​Assignments​:rng:)
+   • generate​Role​Assignments(...)
+• Schedule​State​Accumulator
+   • accumulate(days​:staff​:weeks:)
+• Eligibility​Filter
+   • filter​By​Role(...)
+   • filter​By​Availability(...)
+   • filter​By​Weekly​Limit(...)
+• Qualification​Rule
+   • can​Open(staff:)
+   • can​Close(staff​:day​Of​Week​:position:)
+   • closer​Position(for:)
+• Availability​Rule
+   • is​Requested​To​Work​On(date​:staff:)
+   • is​Blocked(day​Of​Week​:date​:staff:)
+   • is​Unavailable(date​:staff:)
+• Candidate​Scorer
+   • score(staff​:context:)
+   • score​Float​Priority(...)
+   • score​Requested​Day​On(...)
+   • score​Critical​Availability(...)
+   • score​RNConsecutive​Days(...)
+   • score​RNWeekly​Target(...)
+   • score​PCTNeed(...)
+   • score​PCTOver​Target(...)
+   • score​Four​In​ARow​Preference(...)
+   • score​Max​Two​Consecutive(...)
+   • score​Global​Hours​Fairness(...)
+   • score​Saturday​Fairness(...)
+   • score​Position​Fairness(...)
+   • random​Jitter(rng:)
+• Position​Priority​Resolver
+   • shuffled​Positions(count​:rng:)
+   • sort​By​Explicit​Requests(positions​:available​Staff​:date​:day​Of​Week:)
+• Fallback​Assignment​Resolver
+   • select​Candidate(...)
+   • make​Alerted​Assignment(...)
+   • make​Unfilled​Assignment(...)
+• Weekly​PCTBalancer
+   • balance(schedule​:staff:)
+• Weekend​Smoother
+   • apply(days​:staff:)
+• Weekend​Swap​Resolver
+   • find​And​Execute​Swap(...)
+   • rank​Candidates(...)
+• RNBalance​Validator
+   • is​Acceptable(days​:weeks​:staff:)
+• Regeneration​Service
+   • regenerate​Day(...)
+   • regenerate​Week(...)
+• Shift​Swap​Validator
+   • validate​Role​Match(...)
+   • validate​Single​Shift​Per​Day(...)
+   • validate​Availability​And​Qualifications(...)
+• Shift​Swap​Service
+   • swap(...)
+   • execute​And​Clear​Alerts(...)
+• Coverage​Validator
+   • validate(start​Date​:weeks​:staff​:constraints:)
+• Fairness​Stats​Calculator
+   • calculate(schedule​:staff:)
+• Schedule​Block​Codec
+   • decode(json:)
+   • encode(schedule:)
+• Staff​Roster​Codec
+   • decode​Loose(json:)
+   • encode(staff:)
+• Schedule​Workspace​Coordinator
+   • load​Workspace​State()
+   • invalidate​Manual​Schedule​If​Inputs​Changed(...)
+   • import​Full​Schedule(...)
+   • current​Schedule(...)
+
+B. Recommended Fixture Groups
+• F01 ​Base​Balanced6​Week
+   • Normal roster, no severe shortages, both RN/PCT roles, default settings.
+• F02 ​Qualification​And​Closer​Pattern
+   • PCT opener/closer restrictions with Tue/Thu/Sat closer=3 and Mon/Wed/Fri closer=6.
+• F03 ​PTOBlocked​Day​Interactions
+   • PTO dates, recurring blocked weekdays, and date-specific requested-day-on override.
+• F04 ​Requested​Day​On​Variants
+   • any, open, close requests across TTS and MWF.
+• F05 ​Float​Coverage
+   • Float staff with float days, including conflict with PTO and qualification constraints.
+• F06 ​PCTWeekly​Target​Cap​And​Preferences
+   • prefer​Three​Days, want​Extra​Shifts, prefer​Four​Days​In​ARow, max​Two​Consecutive.
+• F07 ​RNFairness​And​Retry
+   • RN streak pressure, weekly count imbalance, and retry-sensitive scenarios.
+• F08 ​Saturday​Distribution
+   • PCT min-two-Saturday pressure, RN consecutive Saturday avoidance, maximizer preference.
+• F09 ​Weekend​Smoothing
+   • PCTs who work Saturday and need Sun+Mon or Sat+Sun smoothing behavior.
+• F10 ​Locked​Regeneration
+   • Existing schedule with Saturdays locked, role locks, and invalid preserved assignments.
+• F11 ​Fallback​Alerts​And​Unfilled
+   • Coverage impossible under normal rules, requiring PTO/block/over-limit fallback and UNFILLED.
+• F12 ​Swap​Validation
+   • Valid and invalid swaps covering same-role, availability, same-day duplicate, opener/closer rules.
+• F13 ​Persistence​And​Import​Orchestration
+   • Saved settings/manual schedule, global-input invalidation, full-schedule import bypass, date rehydration.
+• F14 ​Coverage​Issues
+   • Role-specific shortages with PTO and blocked-name reporting.
+• F15 ​Stats​Parity
+   • Known final schedule with expected totals, weekly hours, Saturdays, pct1​/pct6.
+
+C. Top 10 Parity-Critical Tests To Build First
+1. Full-schedule generation reproduces Saturday-first ordering effects on F08, not just final counts.
+2. TTS closer qualification/request behavior on F02 and F04 uses PCT 3, while MWF uses PCT 6.
+3. Requested-day-on overrides blocked weekday but not normal PTO eligibility on F03.
+4. PCT weekly cap plus want​Extra​Shifts plus explicit requested-day-on interaction on F06.
+5. Fallback assignment chooses least-bad candidate, flags correct alert reason, and only emits UNFILLED after fallback exhausts on F11.
+6. Weekly PCT rebalance moves weekday shifts from over-target to under-target staff without touching Saturdays on F06.
+7. Weekend smoothing on F09 first attempts Sun+Mon off, then rolls back and attempts Sat+Sun.
+8. RN balance validator forces retry and rejects schedules where one RN is >3 and another <3 in the same week on F07.
+9. Regenerate-week with locks preserves valid locked assignments, converts invalid ones to UNFILLED, then reruns balance and weekend smoothing on F10.
+10. Manual schedule orchestration on F13: imported full schedule persists, bypasses invalidation once, and is cleared only when true global inputs change.
+
+If you want the next artifact, I can turn this into a file-by-file Swift implementation checklist that maps each row to a concrete module and test target.

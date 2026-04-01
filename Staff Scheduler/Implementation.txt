@@ -1,0 +1,220 @@
+Native Rebuild Implementation Plan (No PWA Parity Requirement)
+
+Last updated: April 1, 2026
+
+Scope and intent
+- This plan is for a native macOS Swift/SwiftUI app.
+- Exact behavioral parity with the archived PWA is not required.
+- Reuse of legacy concepts is allowed when useful, but native correctness and maintainability come first.
+
+Product goals
+- Generate fair 6-week dialysis staffing schedules.
+- Support manual edits, day/week/all regeneration, and safe swap workflows.
+- Persist workspace state reliably across launches.
+- Provide clear operational visibility (stats, shortages, alerts).
+
+Non-goals
+- 1:1 JSON contract compatibility with PWA exports/imports.
+- 1:1 RNG/output reproduction against old web schedules.
+- Preserving legacy UI quirks or legacy technical debt.
+
+Success criteria (definition of done)
+- App launches to a functional scheduler workspace (not template ContentView).
+- User can create/edit staff and settings, generate a schedule, manually adjust it, and save/reload.
+- Core constraints and fairness rules are enforced and tested.
+- Build is green and critical unit tests pass.
+
+Architecture decisions
+- Domain layer: pure Swift value types for scheduling models.
+- Engine layer: deterministic rule services plus optional RNG abstraction for controlled variability.
+- AppCore layer: orchestration, lifecycle, and state transitions.
+- Persistence layer: file-backed JSON repository with explicit schema/versioning.
+- UI layer: SwiftUI, with thin views and app model/view models.
+
+Current status snapshot
+- Completed: native app shell, domain/shared foundations, UTC date handling, workspace orchestration, schedule generation core, persistence baseline, and targeted unit tests across these layers.
+- Completed: read-only schedule inspection UI with week-grouped sections, week rollups, and day-level staffing summaries.
+- In progress: expanding the native workspace from inspection into broader operational flows while keeping business logic in app/core layers.
+
+Phase 0: Project cleanup and baseline shell
+Objectives
+- Remove template blockers and establish clean startup path.
+Tasks
+- Replace template app entry to load native scheduler root view.
+- Remove/retire template CoreData UI files not used by product.
+- Remove duplicate app entry file and stale generated artifacts in target membership.
+- Create folder groups used by this plan: Scheduling, AppCore, Persistence, ImportExport, UI.
+Deliverable
+- App launches into scheduler workspace shell with placeholder sections.
+Status
+- Completed.
+
+Phase 1: Domain model finalization
+Objectives
+- Lock internal data contracts for native app behavior.
+Tasks
+- Finalize domain structs/enums with explicit Codable behavior where needed.
+- Normalize date handling (UTC date-only for schedule dates).
+- Define internal IDs and sentinel conventions (e.g., unfilled assignment).
+- Add model validation helpers where invalid states are likely.
+Deliverable
+- Stable domain API consumed by all later layers.
+Tests
+- Codable round-trip tests for models.
+- Date/day-of-week/weekly-index tests.
+Status
+- Substantially complete for the current rebuild cycle.
+
+Phase 2: Scheduling engine core
+Objectives
+- Build production rule engine for generation and scoring.
+Tasks
+- Implement running stats/state accumulator.
+- Implement availability and qualification rules.
+- Implement weekly cap/limit rules.
+- Implement candidate scoring (fairness, preferences, Saturdays, streaks).
+- Implement fallback behavior (least-bad candidate, alerts, unfilled).
+- Implement day generator and 6-week generator with deterministic ordering strategy.
+Deliverable
+- Generate complete schedule blocks from staff + settings inputs.
+Tests
+- Rule-specific tests and day/schedule integration tests.
+Status
+- Substantially complete for the current baseline generator and supporting tests.
+
+Phase 3: Post-processing and regeneration
+Objectives
+- Improve schedule quality and support practical regeneration workflows.
+Tasks
+- Implement weekly balancing and weekend smoothing policies.
+- Implement optional validation gates (e.g., RN balance).
+- Implement retry strategy for invalid/poor schedules.
+- Implement regenerate day/week/all with lock semantics.
+Deliverable
+- Stable regeneration flows consistent with operational expectations.
+Tests
+- Regeneration and lock-preservation tests.
+- Post-processing behavior tests.
+Status
+- Not started.
+
+Phase 4: Swap, stats, and coverage analysis
+Objectives
+- Complete manual operations and analytics users need daily.
+Tasks
+- Implement swap validator and swap service.
+- Implement fairness/stats calculator.
+- Implement coverage shortage validator independent of generated schedule.
+Deliverable
+- Actionable dashboard and safe manual shift operations.
+Tests
+- Swap validation matrix tests.
+- Stats and coverage fixture tests.
+Status
+- Partially complete: stats/fairness and coverage analysis foundations exist; swap workflows do not.
+
+Phase 5: Persistence and import/export
+Objectives
+- Make the app robust for real usage and data portability.
+Tasks
+- Implement repository for loading/saving workspace state.
+- Persist settings, staff, and manual schedule snapshots.
+- Implement import/export codecs for native formats (versioned).
+- Add migration hooks for future schema changes.
+Deliverable
+- Reliable launch persistence and operator-safe import/export.
+Tests
+- Repository contract tests.
+- Codec tests including malformed input handling.
+Status
+- Partially complete: workspace persistence baseline exists; import/export and migration hooks do not.
+
+Phase 6: Native SwiftUI workspace UI
+Objectives
+- Deliver full product UI replacing template shell.
+Tasks
+- App model + coordinator wiring for all actions.
+- Weekly calendar and 6-week grid views.
+- Staff list/editor, settings view, import/export view.
+- Stats and alerts panels.
+- Toolbar and command actions for regeneration/swap/import/export.
+Deliverable
+- End-to-end usable native UI on macOS.
+Tests
+- App model tests for action/state transitions.
+Status
+- In progress: shell, generation controls, schedule summary, and read-only schedule inspection are implemented.
+
+Phase 7: Stabilization and release hardening
+Objectives
+- Make the app production-ready.
+Tasks
+- Add error surfaces and recovery paths.
+- Improve logging and diagnostics.
+- Performance pass for generation and large rosters.
+- Accessibility and keyboard navigation pass.
+- Final QA checklist and regression pass.
+Deliverable
+- Release candidate build.
+Status
+- Not started.
+
+Rule policy set (native baseline)
+- Hard constraints
+- Role matching.
+- One shift per person per day.
+- Qualification requirements for opener/closer slots.
+- Explicit PTO date blocks.
+- Recurring blocked days, with explicit date-to-work override behavior.
+
+- Soft/fairness priorities
+- Weekly shift balancing by role.
+- Consecutive-day pressure controls.
+- Saturday distribution fairness.
+- Position fairness for key PCT slots.
+- Preference handling (extra shifts, prefer three, max two consecutive, etc.).
+
+Quality gates per phase
+- Build succeeds in Xcode.
+- New/updated tests pass for changed scope.
+- No unresolved compiler warnings in touched files.
+- Documentation updates recorded in Docs/Rebuild_Log.md.
+
+Implementation order (next concrete files)
+1. UI/RootWorkspaceView.swift
+2. AppModel/StaffSchedulerAppModel.swift
+3. AppCore/ScheduleWorkspaceCoordinator.swift
+4. AppCore/WorkspaceState.swift
+5. Scheduling/Analytics/FairnessStatsCalculator.swift
+6. Scheduling/Analytics/CoverageValidator.swift
+7. Persistence/LocalAppRepository.swift
+8. Persistence/FileWorkspaceStateStore.swift
+9. Shared/DateMath.swift
+10. Docs/Rebuild_Log.md
+
+Test-first priority list
+1. StaffSchedulerAppModelTests.swift
+2. FileWorkspaceStateStoreTests.swift
+3. LocalAppRepositoryTests.swift
+4. CoverageValidatorTests.swift
+5. FairnessStatsCalculatorTests.swift
+6. ScheduleWorkspaceCoordinatorTests.swift
+7. DateMathTests.swift
+8. RegenerationServiceTests.swift
+9. ShiftSwapValidatorTests.swift
+10. ImportExportCodecTests.swift
+
+Risk register (initial)
+- Rule complexity can create unintended interactions; mitigate with focused fixture tests.
+- Regeneration semantics can drift from user expectation; mitigate with explicit UX language and tests.
+- Persistence schema changes can break old saved data; mitigate with versioned codec/migration strategy.
+- UI complexity can leak business logic into views; mitigate with app model/service boundaries.
+
+Definition of “ready to begin rebuild coding”
+- Superseded by current project state.
+- Rebuild coding is already underway; use this file to track remaining scope and sequence rather than initial readiness.
+
+Notes
+- Legacy PWA remains reference-only until archive; it is not a compatibility target.
+- If business policy changes, update this file and Rebuild_Log.md before implementation drift occurs.
+- Current narrow UI trajectory: continue with small, testable schedule-inspection improvements before expanding into editing or broader workspace workflows.
