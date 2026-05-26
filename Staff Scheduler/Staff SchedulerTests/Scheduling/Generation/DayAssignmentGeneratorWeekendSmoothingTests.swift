@@ -34,13 +34,13 @@ struct DayAssignmentGeneratorWeekendSmoothingTests {
     @Test
     func noSmoothingMoveIsMadeWhenItWouldViolateConstraints() {
         let staffPool = makeStaffPool(
-            canOpen: [
-                "pct-b": false,
-                "pct-c": false
-            ],
             blockedDays: [
                 "pct-b": [.saturday],
                 "pct-c": [.saturday]
+            ],
+            canOpen: [
+                "pct-b": false,
+                "pct-c": false
             ]
         )
         let schedule = fallbackWeekendSchedule()
