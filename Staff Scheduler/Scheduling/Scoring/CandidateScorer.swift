@@ -155,21 +155,21 @@ struct CandidateScorer {
                 if isPCTShift {
                     switch lhs.element.shift.slotType {
                     case .opener:
-                        if lhsScore.weeklyOpenerCount != rhsScore.weeklyOpenerCount {
-                            return lhsScore.weeklyOpenerCount < rhsScore.weeklyOpenerCount
-                        }
                         if lhsScore.totalOpenerCount != rhsScore.totalOpenerCount {
                             return lhsScore.totalOpenerCount < rhsScore.totalOpenerCount
+                        }
+                        if lhsScore.weeklyOpenerCount != rhsScore.weeklyOpenerCount {
+                            return lhsScore.weeklyOpenerCount < rhsScore.weeklyOpenerCount
                         }
                         if lhsScore.closeThenOpenFatigueRank != rhsScore.closeThenOpenFatigueRank {
                             return lhsScore.closeThenOpenFatigueRank < rhsScore.closeThenOpenFatigueRank
                         }
                     case .closer:
-                        if lhsScore.weeklyCloserCount != rhsScore.weeklyCloserCount {
-                            return lhsScore.weeklyCloserCount < rhsScore.weeklyCloserCount
-                        }
                         if lhsScore.totalCloserCount != rhsScore.totalCloserCount {
                             return lhsScore.totalCloserCount < rhsScore.totalCloserCount
+                        }
+                        if lhsScore.weeklyCloserCount != rhsScore.weeklyCloserCount {
+                            return lhsScore.weeklyCloserCount < rhsScore.weeklyCloserCount
                         }
                     case .standard:
                         break

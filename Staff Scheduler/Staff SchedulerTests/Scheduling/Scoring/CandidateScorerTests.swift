@@ -318,7 +318,7 @@ struct CandidateScorerTests {
     }
 
     @Test
-    func pctOpenerPrioritizesWeeklyBalanceBeforeHistoricalTotals() {
+    func pctOpenerPrioritizesHistoricalTotalsBeforeWeeklyBalance() {
         let date = SchedulingTestFixtures.date("2026-04-01")
         var stats = RunningScheduleStats()
 
@@ -371,11 +371,11 @@ struct CandidateScorerTests {
             context: context
         )
 
-        #expect(ranked.map(\.staff.id) == ["pct-weekly-light-opener", "pct-weekly-heavy-opener"])
+        #expect(ranked.map(\.staff.id) == ["pct-weekly-heavy-opener", "pct-weekly-light-opener"])
     }
 
     @Test
-    func pctCloserPrioritizesWeeklyBalanceBeforeHistoricalTotals() {
+    func pctCloserPrioritizesHistoricalTotalsBeforeWeeklyBalance() {
         let date = SchedulingTestFixtures.date("2026-04-02")
         var stats = RunningScheduleStats()
 
@@ -428,7 +428,7 @@ struct CandidateScorerTests {
             context: context
         )
 
-        #expect(ranked.map(\.staff.id) == ["pct-weekly-light-closer", "pct-weekly-heavy-closer"])
+        #expect(ranked.map(\.staff.id) == ["pct-weekly-heavy-closer", "pct-weekly-light-closer"])
     }
 
     @Test

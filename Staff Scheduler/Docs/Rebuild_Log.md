@@ -1,6 +1,6 @@
 # Rebuild Log
 
-Last updated: April 5, 2026
+Last updated: May 26, 2026
 
 ## Current Baseline
 
@@ -18,7 +18,14 @@ Last updated: April 5, 2026
 - RN weekly distribution parity is now partially restored at the full-schedule generation layer: schedules are rejected when a week leaves one RN above 3 shifts while another RN is below 3, and full-block generation retries within a bounded attempt limit before accepting the latest result.
 - Saturday-first ordering is now part of full-block generation, and the generator performs a bounded second PCT balancing pass to improve under-target coverage without changing persistence or UI contracts.
 - Weekend smoothing now runs as a bounded post-generation refinement for Saturday-working PCTs, preferring Sun+Mon off first and falling back to Sat+Sun off when that is the only legal improvement.
-- Xcode build is green as of April 5, 2026.
+- Xcode `build-for-testing` verification is green as of May 26, 2026.
+
+## Recent Cleanup Slice (May 2026)
+
+- Removed stale `remix_-dialysis-scheduler-x` references from [`Staff Scheduler.xcodeproj/project.pbxproj`].
+- Normalized `DayAssignmentGeneratorWeekendSmoothingTests` into the active in-tree test location under `Staff Scheduler/Staff SchedulerTests/...`.
+- Removed the outdated duplicate root-level weekend-smoothing test copy and kept the project target bound to the in-tree test file.
+- `xcodebuild build-for-testing` succeeded after project-file/test-placement normalization.
 
 ## Deviations From The Earlier Plan
 
@@ -32,7 +39,7 @@ Last updated: April 5, 2026
 - Expand the current analytics surface if operators need deeper drill-downs or more fairness diagnostics.
 - Improve operator-facing alerting further if current shortage/risky-day summaries are not sufficient.
 - Add schema migration behavior and malformed-payload handling around `WorkspaceSchema`.
-- Remove template leftovers and perform accessibility, performance, and final QA passes.
+- Continue release hardening work (accessibility, performance, and final QA passes).
 
 ## Test/Validation Notes
 
@@ -40,5 +47,6 @@ Last updated: April 5, 2026
 - Persistence tests cover repository and file-store round trips for editable workspace state, staff PTO/preference fields, and manual schedule mutations.
 - Scheduling rule tests now cover RN weekly over-target scoring, PCT 3-vs-4-day target preference, PCT no-extra over-target scoring pressure, and PCT hard-cap eligibility with requested-day override.
 - Generation tests now cover Saturday-first block ordering, PCT balancing shortfall improvement, RN weekly distribution validation, and bounded retry behavior for full schedule generation.
-- Build verification succeeded in Xcode on April 5, 2026, with `xcodebuild build-for-testing -project "Staff Scheduler.xcodeproj" -scheme "Staff Scheduler" -destination "platform=macOS,name=My Mac" -derivedDataPath /tmp/StaffSchedulerDerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO` completing successfully.
-- `xcodebuild test -project "Staff Scheduler.xcodeproj" -scheme "Staff Scheduler" -destination "platform=macOS,name=My Mac" -derivedDataPath /tmp/StaffSchedulerDerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO` now passes in full with 171 tests after the people-grid and RN-first day-card work landed.
+- Build verification succeeded in this cleanup slice on May 26, 2026, with `xcodebuild -project "Staff Scheduler.xcodeproj" -scheme "Staff Scheduler" -configuration Debug -destination "platform=macOS" -derivedDataPath /tmp/StaffSchedulerDerivedData10 build-for-testing`.
+- Historical note: a prior full suite run passed with 171 tests after people-grid and RN-first day-card updates.
+- Current note (May 26, 2026): full `xcodebuild test` in this cleanup slice did not pass; two `StaffSchedulerAppModelTests` assertions failed before an index-out-of-range crash aborted the session.

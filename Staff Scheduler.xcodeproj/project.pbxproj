@@ -92,7 +92,7 @@
 			children = (
 				6EB702E62F7B4489000D2459 /* Staff Scheduler */,
 				6EB702E52F7B4489000D2459 /* Products */,
-				6EB76EB62F7B7E07000D2459 /* Recovered References */,
+				6EB76EB62F7B7E07000D2459 /* Tests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -105,12 +105,12 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		6EB76EB62F7B7E07000D2459 /* Recovered References */ = {
+		6EB76EB62F7B7E07000D2459 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
 				6EBA000B2F7B4489000D2459 /* Staff Scheduler/Staff SchedulerTests */,
 			);
-			name = "Recovered References";
+			name = Tests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
