@@ -68,6 +68,24 @@ enum DateMath {
 
         return startOfDay(date)
     }
+
+    nonisolated static func preserveLocalCalendarDay(_ date: Date) -> Date {
+        let localCalendar = Calendar.autoupdatingCurrent
+        let components = localCalendar.dateComponents([.year, .month, .day], from: date)
+
+        var utcComponents = DateComponents()
+        utcComponents.calendar = utcCalendar
+        utcComponents.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        utcComponents.year = components.year
+        utcComponents.month = components.month
+        utcComponents.day = components.day
+
+        guard let utcDate = utcCalendar.date(from: utcComponents) else {
+            return startOfDay(date)
+        }
+
+        return startOfDay(utcDate)
+    }
 }
 
 enum ISODateCodingError: Error, Equatable, Sendable {

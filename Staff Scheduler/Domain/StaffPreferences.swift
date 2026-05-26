@@ -20,4 +20,22 @@ struct StaffPreferences: Codable, Equatable, Sendable {
         self.maxTwoConsecutive = maxTwoConsecutive
         self.maximizeSaturdays = maximizeSaturdays
     }
+
+    func weeklyTarget(for role: Role) -> Int {
+        switch role {
+        case .rn:
+            return 3
+        case .pct:
+            return preferThreeDays ? 3 : 4
+        }
+    }
+
+    func weeklyHardCap(for role: Role) -> Int? {
+        switch role {
+        case .rn:
+            return 3
+        case .pct:
+            return weeklyTarget(for: role)
+        }
+    }
 }

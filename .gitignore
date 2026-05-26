@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Local Codex artifacts
+.codex-pet-runs/
+
+# Local Xcode/test outputs
+.derived-data/
+.test-results/
+*.profraw
+
+# Xcode user data
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/

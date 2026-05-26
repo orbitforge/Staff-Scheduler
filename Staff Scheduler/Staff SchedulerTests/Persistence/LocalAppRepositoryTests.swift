@@ -11,7 +11,80 @@ struct LocalAppRepositoryTests {
 
         let state = try repository.loadWorkspaceState()
 
-        #expect(state == .empty)
+        #expect(state.schema == .current)
+        #expect(state.generatedSchedule == nil)
+        #expect(state.manualSchedule == nil)
+        #expect(state.staff.isEmpty == false)
+        #expect(state.settings.dailyConstraints.isEmpty == false)
+    }
+
+    @Test
+    func saveWorkspaceStatePersistsEditableWorkspaceAtomically() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-3", name: "RN 3", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "pct-3", name: "PCT 3", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-12"),
+                generationWeekCount: 2,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .sunday, rnCount: 1, pctCount: 1)
+                ]
+            )
+        )
+
+        try repository.saveWorkspaceState(state)
+
+        let loaded = try repository.loadWorkspaceState()
+        #expect(loaded == state)
+    }
+
+    @Test
+    func saveWorkspaceStateRoundTripsStaffPTOAndPreferenceFields() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let staff = SchedulingTestFixtures.makeStaff(
+            id: "rn-9",
+            name: "RN 9",
+            role: .rn,
+            canOpen: false,
+            canClose: false,
+            isFloat: true,
+            floatDays: [.monday, .wednesday],
+            blockedDays: [.tuesday],
+            unavailableDates: [SchedulingTestFixtures.date("2026-04-17")],
+            requestedDaysOn: [
+                RequestedDayOn(date: SchedulingTestFixtures.date("2026-04-18"), shiftPreference: .close)
+            ],
+            preferences: StaffPreferences(
+                preferThreeDays: true,
+                wantExtraShifts: true,
+                preferFourDaysInARow: true,
+                maxTwoConsecutive: true,
+                maximizeSaturdays: true
+            )
+        )
+        let state = WorkspaceState(
+            staff: [staff],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-12"),
+                generationWeekCount: 2,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .sunday, rnCount: 1, pctCount: 1)
+                ]
+            )
+        )
+
+        try repository.saveWorkspaceState(state)
+
+        let loaded = try repository.loadWorkspaceState()
+
+        #expect(loaded == state)
+        #expect(loaded.staff.first?.hasPTO(on: SchedulingTestFixtures.date("2026-04-17")) == true)
+        #expect(loaded.staff.first?.requestedDay(on: SchedulingTestFixtures.date("2026-04-18"))?.shiftPreference == .close)
     }
 
     @Test
@@ -30,6 +103,36 @@ struct LocalAppRepositoryTests {
         #expect(loaded.generatedSchedule?.schedule == schedule)
         #expect(loaded.generatedSchedule?.savedAt == SchedulingTestFixtures.date("2026-04-03"))
         #expect(loaded.manualSchedule == nil)
+    }
+
+    @Test
+    func saveGeneratedSchedulePreservesExistingStaffAndSettings() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-7", name: "RN 7", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-19"),
+                generationWeekCount: 3,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .sunday, rnCount: 2, pctCount: 1)
+                ]
+            )
+        )
+
+        try repository.saveWorkspaceState(state)
+        try repository.saveGeneratedSchedule(
+            makeSchedule(startISO: "2026-04-19"),
+            savedAt: SchedulingTestFixtures.date("2026-04-20")
+        )
+
+        let loaded = try repository.loadWorkspaceState()
+
+        #expect(loaded.staff == state.staff)
+        #expect(loaded.settings == state.settings)
+        #expect(loaded.generatedSchedule?.savedAt == SchedulingTestFixtures.date("2026-04-20"))
     }
 
     @Test
@@ -54,14 +157,30 @@ struct LocalAppRepositoryTests {
     func clearSchedulesRemovesGeneratedAndManualSchedules() throws {
         let store = InMemoryWorkspaceStateStore()
         let repository = LocalAppRepository(store: store)
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-2", name: "RN 2", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-01"),
+                generationWeekCount: 2,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .wednesday, rnCount: 1, pctCount: 1)
+                ]
+            )
+        )
 
+        try repository.saveWorkspaceState(state)
         try repository.saveGeneratedSchedule(makeSchedule(startISO: "2026-04-01"))
         try repository.saveManualSchedule(makeSchedule(startISO: "2026-04-08"))
 
         try repository.clearSchedules()
 
         let loaded = try repository.loadWorkspaceState()
-        #expect(loaded == .empty)
+        #expect(loaded.generatedSchedule == nil)
+        #expect(loaded.manualSchedule == nil)
+        #expect(loaded.staff == state.staff)
+        #expect(loaded.settings == state.settings)
     }
 
     private func makeSchedule(startISO: String) -> ScheduleBlock {

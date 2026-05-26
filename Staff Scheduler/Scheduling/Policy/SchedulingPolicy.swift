@@ -6,6 +6,8 @@ enum RuleViolationReason: String, Codable, Equatable, Sendable {
     case missingOpenerQualification
     case missingCloserQualification
     case alreadyAssignedSameDay
+    case rnWeeklyHardCapReached
+    case pctWeeklyHardCapReached
     case ptoBlocked
     case blockedWeekday
 }
@@ -24,6 +26,25 @@ enum ShiftSlotType: String, Codable, Equatable, Sendable {
     case standard
     case opener
     case closer
+
+    static func generatedSlotType(for weekday: Weekday, position: Int) -> ShiftSlotType {
+        if position == 0 {
+            return .opener
+        }
+
+        switch weekday {
+        case .tuesday where position == 2,
+             .thursday where position == 2,
+             .saturday where position == 2:
+            return .closer
+        case .monday where position == 5,
+             .wednesday where position == 5,
+             .friday where position == 5:
+            return .closer
+        default:
+            return .standard
+        }
+    }
 }
 
 struct EligibilityShift: Equatable, Sendable {
@@ -55,11 +76,21 @@ struct EligibilityDayContext: Equatable, Sendable {
     var date: Date
     var weekday: Weekday
     var assignedStaffIDs: Set<String>
+    var weekIndex: Int
+    var runningStats: RunningScheduleStats
 
-    init(date: Date, weekday: Weekday, assignedStaffIDs: Set<String> = []) {
+    init(
+        date: Date,
+        weekday: Weekday,
+        assignedStaffIDs: Set<String> = [],
+        weekIndex: Int = 0,
+        runningStats: RunningScheduleStats = RunningScheduleStats()
+    ) {
         self.date = DateMath.startOfDay(date)
         self.weekday = weekday
         self.assignedStaffIDs = assignedStaffIDs
+        self.weekIndex = weekIndex
+        self.runningStats = runningStats
     }
 }
 
@@ -94,6 +125,8 @@ enum SchedulingPolicyPhase0 {
         .missingOpenerQualification,
         .missingCloserQualification,
         .alreadyAssignedSameDay,
+        .rnWeeklyHardCapReached,
+        .pctWeeklyHardCapReached,
         .ptoBlocked,
         .blockedWeekday
     ]
@@ -102,7 +135,9 @@ enum SchedulingPolicyPhase0 {
         .roleMismatch,
         .missingOpenerQualification,
         .missingCloserQualification,
-        .alreadyAssignedSameDay
+        .alreadyAssignedSameDay,
+        .rnWeeklyHardCapReached,
+        .pctWeeklyHardCapReached
     ]
 
     static let deterministicTieBreakRules: [String] = [

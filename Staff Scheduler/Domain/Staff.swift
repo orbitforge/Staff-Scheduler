@@ -84,4 +84,81 @@ struct Staff: Codable, Equatable, Sendable, Identifiable {
         try container.encode(requestedDaysOn, forKey: .requestedDaysOn)
         try container.encode(preferences, forKey: .preferences)
     }
+
+    func requestedDay(on date: Date) -> RequestedDayOn? {
+        let normalizedDate = DateMath.startOfDay(date)
+        return requestedDaysOn.first { DateMath.startOfDay($0.date) == normalizedDate }
+    }
+
+    func hasRequestedDay(on date: Date) -> Bool {
+        requestedDay(on: date) != nil
+    }
+
+    func hasPTO(on date: Date) -> Bool {
+        let normalizedDate = DateMath.startOfDay(date)
+        return unavailableDates.contains(where: { DateMath.startOfDay($0) == normalizedDate })
+    }
+
+    mutating func setPTO(_ date: Date, isEnabled: Bool) {
+        let normalizedDate = DateMath.startOfDay(date)
+
+        if isEnabled {
+            guard hasPTO(on: normalizedDate) == false else {
+                return
+            }
+
+            unavailableDates.append(normalizedDate)
+            unavailableDates.sort()
+            return
+        }
+
+        unavailableDates.removeAll { DateMath.startOfDay($0) == normalizedDate }
+    }
+
+    mutating func setBlockedDay(_ weekday: Weekday, isEnabled: Bool) {
+        if isEnabled {
+            guard blockedDays.contains(weekday) == false else {
+                return
+            }
+
+            blockedDays.append(weekday)
+            blockedDays.sort(by: { $0.rawValue < $1.rawValue })
+            return
+        }
+
+        blockedDays.removeAll { $0 == weekday }
+    }
+
+    mutating func setFloatDay(_ weekday: Weekday, isEnabled: Bool) {
+        if isEnabled {
+            guard floatDays.contains(weekday) == false else {
+                return
+            }
+
+            floatDays.append(weekday)
+            floatDays.sort(by: { $0.rawValue < $1.rawValue })
+            return
+        }
+
+        floatDays.removeAll { $0 == weekday }
+    }
+
+    mutating func setRequestedDay(on date: Date, shiftPreference: RequestedShiftPreference) {
+        let normalizedDate = DateMath.startOfDay(date)
+
+        if let existingIndex = requestedDaysOn.firstIndex(where: {
+            DateMath.startOfDay($0.date) == normalizedDate
+        }) {
+            requestedDaysOn[existingIndex].shiftPreference = shiftPreference
+            return
+        }
+
+        requestedDaysOn.append(RequestedDayOn(date: normalizedDate, shiftPreference: shiftPreference))
+        requestedDaysOn.sort(by: { $0.date < $1.date })
+    }
+
+    mutating func removeRequestedDay(on date: Date) {
+        let normalizedDate = DateMath.startOfDay(date)
+        requestedDaysOn.removeAll { DateMath.startOfDay($0.date) == normalizedDate }
+    }
 }

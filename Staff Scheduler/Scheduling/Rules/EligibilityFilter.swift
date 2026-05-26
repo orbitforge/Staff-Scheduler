@@ -33,6 +33,25 @@ struct EligibilityFilter {
             return .ineligible(.alreadyAssignedSameDay)
         }
 
+        if let weeklyHardCap = staff.preferences.weeklyHardCap(for: staff.role) {
+            let weeklyShiftCount = dayContext.runningStats.shifts(for: staff.id, weekIndex: dayContext.weekIndex)
+
+            if staff.role == .rn {
+                let requestedDaysThisWeek = requestedDaysThisWeekCount(for: staff, date: dayContext.date)
+
+                if staff.hasRequestedDay(on: dayContext.date) {
+                    if weeklyShiftCount >= weeklyHardCap {
+                        return .ineligible(.rnWeeklyHardCapReached)
+                    }
+                } else if weeklyShiftCount >= max(0, weeklyHardCap - requestedDaysThisWeek) {
+                    return .ineligible(.rnWeeklyHardCapReached)
+                }
+            } else if weeklyShiftCount >= weeklyHardCap,
+                      staff.preferences.wantExtraShifts == false {
+                return .ineligible(.pctWeeklyHardCapReached)
+            }
+        }
+
         let availabilityEvaluation = availabilityRule.evaluate(
             staff: staff,
             date: dayContext.date,
@@ -49,5 +68,15 @@ struct EligibilityFilter {
         }
 
         return .eligible()
+    }
+
+    private func requestedDaysThisWeekCount(for staff: Staff, date: Date) -> Int {
+        staff.requestedDaysOn.filter { requestedDay in
+            DateMath.weekIndex(
+                for: requestedDay.date,
+                relativeTo: date,
+                weekStartsOn: ScheduleConstants.weekStartsOn
+            ) == 0
+        }.count
     }
 }

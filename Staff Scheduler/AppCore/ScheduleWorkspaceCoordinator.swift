@@ -1,5 +1,28 @@
 import Foundation
 
+enum WorkspaceHydrationError: LocalizedError, Equatable, Sendable {
+    case malformedPayload
+    case unsupportedSchemaVersion(Int)
+
+    init(loadError: WorkspaceStateStoreLoadError) {
+        switch loadError {
+        case .malformedPayload:
+            self = .malformedPayload
+        case .unsupportedSchemaVersion(let version):
+            self = .unsupportedSchemaVersion(version)
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .malformedPayload:
+            return "Saved workspace could not be loaded because the workspace file is malformed."
+        case .unsupportedSchemaVersion(let version):
+            return "Saved workspace could not be loaded because schema version \(version) is unsupported."
+        }
+    }
+}
+
 struct ScheduleWorkspaceCoordinator {
     private let repository: AppRepository
     private(set) var workspaceState: WorkspaceState
@@ -21,7 +44,16 @@ struct ScheduleWorkspaceCoordinator {
     }
 
     mutating func hydrateFromRepository() throws {
-        workspaceState = try repository.loadWorkspaceState()
+        do {
+            workspaceState = try repository.loadWorkspaceState()
+        } catch let error as WorkspaceStateStoreLoadError {
+            throw WorkspaceHydrationError(loadError: error)
+        }
+    }
+
+    mutating func saveWorkspaceState(_ state: WorkspaceState) throws {
+        try repository.saveWorkspaceState(state)
+        workspaceState = state
     }
 
     mutating func saveGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date = Date()) throws {

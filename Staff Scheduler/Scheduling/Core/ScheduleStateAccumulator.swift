@@ -21,15 +21,22 @@ struct ScheduleStateAccumulator {
         return EligibilityDayContext(
             date: normalizedDate,
             weekday: DateMath.jsWeekday(for: normalizedDate),
-            assignedStaffIDs: runningStats.assignedStaffIDs(on: normalizedDate)
+            assignedStaffIDs: runningStats.assignedStaffIDs(on: normalizedDate),
+            weekIndex: DateMath.weekIndex(
+                for: normalizedDate,
+                relativeTo: scheduleStartDate,
+                weekStartsOn: weekStartsOn
+            ),
+            runningStats: runningStats
         )
     }
 
-    func scoringContext(for date: Date) -> CandidateScoringContext {
+    func scoringContext(for date: Date, tieBreakSeed: Int = 0) -> CandidateScoringContext {
         CandidateScoringContext(
             date: date,
             scheduleStartDate: scheduleStartDate,
             weekStartsOn: weekStartsOn,
+            tieBreakSeed: tieBreakSeed,
             runningStats: runningStats
         )
     }
@@ -50,7 +57,10 @@ struct ScheduleStateAccumulator {
             staffID: assignment.staffId,
             date: normalizedDate,
             weekday: DateMath.jsWeekday(for: normalizedDate),
-            weekIndex: weekIndex
+            weekIndex: weekIndex,
+            role: assignment.role,
+            position: assignment.position,
+            slotType: assignment.slotType
         )
     }
 

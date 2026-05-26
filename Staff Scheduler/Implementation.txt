@@ -1,6 +1,6 @@
 Native Rebuild Implementation Plan (No PWA Parity Requirement)
 
-Last updated: April 1, 2026
+Last updated: April 9, 2026
 
 Scope and intent
 - This plan is for a native macOS Swift/SwiftUI app.
@@ -19,7 +19,7 @@ Non-goals
 - Preserving legacy UI quirks or legacy technical debt.
 
 Success criteria (definition of done)
-- App launches to a functional scheduler workspace (not template ContentView).
+- App launches to a functional scheduler workspace.
 - User can create/edit staff and settings, generate a schedule, manually adjust it, and save/reload.
 - Core constraints and fairness rules are enforced and tested.
 - Build is green and critical unit tests pass.
@@ -32,189 +32,211 @@ Architecture decisions
 - UI layer: SwiftUI, with thin views and app model/view models.
 
 Current status snapshot
-- Completed: native app shell, domain/shared foundations, UTC date handling, workspace orchestration, schedule generation core, persistence baseline, and targeted unit tests across these layers.
-- Completed: read-only schedule inspection UI with week-grouped sections, week rollups, and day-level staffing summaries.
-- In progress: expanding the native workspace from inspection into broader operational flows while keeping business logic in app/core layers.
+- Completed: app entry launches [RootWorkspaceView], replacing the default template runtime path.
+- Completed: domain/shared foundations exist for staff, assignments, schedules, fairness stats, coverage issues, and UTC date math.
+- Completed: scheduling baseline exists, including eligibility filtering, availability rules, scoring, running stats, day generation, multi-day schedule generation, targeted regeneration, and supporting tests.
+- Completed: app/core orchestration exists through [ScheduleWorkspaceCoordinator], [WorkspaceState], and [StaffSchedulerAppModel].
+- Completed: file-backed workspace persistence baseline exists through [FileWorkspaceStateStore] and [LocalAppRepository], including full editable workspace state round-trips.
+- Completed: workspace hydration, generation controls, active schedule summary, week grouping, day summaries, assignment badges, clear-schedule flow, and manual schedule mutation flows exist in the native app.
+- Completed: staff editing, settings editing, assignment clear/lock/unlock, reassignment, swap, and day/week/full regeneration entry points are implemented in [StaffSchedulerAppModel] and surfaced in [RootWorkspaceView].
+- Completed: build baseline is green in Xcode as of April 9, 2026.
+- Partially complete: analytics foundations exist through [FairnessStatsCalculator] and [CoverageValidator], but those results are not yet surfaced as a full operational dashboard.
+- Partially complete: persistence includes schema metadata, but migration behavior, malformed-payload handling, and import/export flows are still missing.
+- Not complete: release hardening, accessibility/performance review, and final cleanup of template leftovers.
+- Cleanup debt remains: template Core Data files and duplicate app entry artifacts still exist in the tree even though they are no longer the active app path.
 
-Phase 0: Project cleanup and baseline shell
+Phase 0: Baseline shell and cleanup debt
 Objectives
-- Remove template blockers and establish clean startup path.
+- Keep the app boot path clean and remove misleading template leftovers.
 Tasks
-- Replace template app entry to load native scheduler root view.
-- Remove/retire template CoreData UI files not used by product.
-- Remove duplicate app entry file and stale generated artifacts in target membership.
-- Create folder groups used by this plan: Scheduling, AppCore, Persistence, ImportExport, UI.
+- Preserve [Staff_SchedulerApp.swift] -> [RootWorkspaceView] as the only active launch path.
+- Remove or retire template Core Data files and duplicate app entry artifacts if they are not needed by target membership.
+- Keep project groups aligned with actual native architecture.
 Deliverable
-- App launches into scheduler workspace shell with placeholder sections.
+- Project opens into the native scheduler workspace without template ambiguity in code or project structure.
 Status
-- Completed.
+- Mostly complete, with cleanup debt still remaining in the repository.
 
 Phase 1: Domain model finalization
 Objectives
-- Lock internal data contracts for native app behavior.
+- Keep native data contracts stable and explicit.
 Tasks
-- Finalize domain structs/enums with explicit Codable behavior where needed.
-- Normalize date handling (UTC date-only for schedule dates).
-- Define internal IDs and sentinel conventions (e.g., unfilled assignment).
-- Add model validation helpers where invalid states are likely.
+- Maintain Codable-safe domain structs/enums.
+- Preserve UTC date-only handling and shared date math utilities.
+- Tighten model validation helpers only where invalid states are still easy to construct.
 Deliverable
-- Stable domain API consumed by all later layers.
+- Stable domain API consumed by engine, persistence, and UI layers.
 Tests
-- Codable round-trip tests for models.
-- Date/day-of-week/weekly-index tests.
+- Domain model round-trip tests.
+- Date/day-of-week/week-index tests.
 Status
-- Substantially complete for the current rebuild cycle.
+- Complete for the current baseline.
 
-Phase 2: Scheduling engine core
+Phase 2: Scheduling engine baseline
 Objectives
-- Build production rule engine for generation and scoring.
+- Maintain a deterministic and test-backed baseline generator.
 Tasks
-- Implement running stats/state accumulator.
-- Implement availability and qualification rules.
-- Implement weekly cap/limit rules.
-- Implement candidate scoring (fairness, preferences, Saturdays, streaks).
-- Implement fallback behavior (least-bad candidate, alerts, unfilled).
-- Implement day generator and 6-week generator with deterministic ordering strategy.
+- Keep running stats/state accumulation intact.
+- Keep availability, eligibility, and qualification rules explicit.
+- Keep candidate scoring and fallback behavior test-covered.
+- Preserve multi-day schedule generation behavior.
 Deliverable
-- Generate complete schedule blocks from staff + settings inputs.
+- Baseline schedule generation from staff + constraints inputs.
 Tests
-- Rule-specific tests and day/schedule integration tests.
+- Rule-specific tests.
+- Scoring tests.
+- Day and multi-day generation tests.
+- Integration coverage for eligibility behavior.
 Status
-- Substantially complete for the current baseline generator and supporting tests.
+- Complete for the current baseline generator.
 
-Phase 3: Post-processing and regeneration
+Phase 3: Regeneration and schedule quality improvements
 Objectives
-- Improve schedule quality and support practical regeneration workflows.
+- Move from baseline generation to practical operational regeneration flows.
 Tasks
-- Implement weekly balancing and weekend smoothing policies.
-- Implement optional validation gates (e.g., RN balance).
-- Implement retry strategy for invalid/poor schedules.
-- Implement regenerate day/week/all with lock semantics.
+- Maintain day/week/all regeneration APIs.
+- Preserve and harden lock semantics during regeneration.
+- Add retry or repair strategies for poor-quality schedules when needed.
+- Add balancing refinements such as weekend smoothing or weekly distribution improvements only after regeneration semantics are clear.
 Deliverable
-- Stable regeneration flows consistent with operational expectations.
+- Targeted regeneration flows that preserve intended locked assignments.
 Tests
-- Regeneration and lock-preservation tests.
-- Post-processing behavior tests.
+- Regeneration behavior tests.
+- Lock-preservation tests.
+- Post-processing quality tests.
 Status
-- Not started.
+- In progress: day/week/all regeneration and lock-preservation behavior exist; schedule quality refinements and operational polish still remain.
 
-Phase 4: Swap, stats, and coverage analysis
+Phase 4: Manual operations and analytics
 Objectives
-- Complete manual operations and analytics users need daily.
+- Support the daily operator workflows that happen after initial generation.
 Tasks
-- Implement swap validator and swap service.
-- Implement fairness/stats calculator.
-- Implement coverage shortage validator independent of generated schedule.
+- Harden swap workflow validation and keep mutation behavior test-backed.
+- Maintain manual assignment edit flows backed by app/core services.
+- Surface fairness and coverage analytics in the app model and UI.
+- Add actionable alerts for unfilled and risky assignments.
 Deliverable
-- Actionable dashboard and safe manual shift operations.
+- Safe manual operations and a usable native analytics surface.
 Tests
 - Swap validation matrix tests.
-- Stats and coverage fixture tests.
+- Manual edit mutation tests.
+- Analytics projection tests.
 Status
-- Partially complete: stats/fairness and coverage analysis foundations exist; swap workflows do not.
+- In progress: manual edit, lock, reassignment, and swap mutation flows exist; analytics/dashboard work remains incomplete.
 
-Phase 5: Persistence and import/export
+Phase 5: Persistence and data portability
 Objectives
-- Make the app robust for real usage and data portability.
+- Persist real workspace state, not only generated/manual schedule snapshots.
 Tasks
-- Implement repository for loading/saving workspace state.
-- Persist settings, staff, and manual schedule snapshots.
-- Implement import/export codecs for native formats (versioned).
-- Add migration hooks for future schema changes.
+- Preserve repository/store coverage for editable workspace state, manual edits, and regeneration results.
+- Add explicit schema migration hooks and malformed-payload handling to the workspace payload.
+- Implement native import/export formats when the internal schema is stable enough.
+- Preserve repository behavior for hydrate/save/clear flows while widening saved scope only when needed.
 Deliverable
-- Reliable launch persistence and operator-safe import/export.
+- Reliable relaunch behavior for the full workspace and a safe migration path.
 Tests
 - Repository contract tests.
-- Codec tests including malformed input handling.
+- Store round-trip tests for expanded workspace state.
+- Migration and malformed payload tests.
 Status
-- Partially complete: workspace persistence baseline exists; import/export and migration hooks do not.
+- In progress: full editable workspace persistence baseline exists; migrations, malformed-payload handling, and data portability do not.
 
-Phase 6: Native SwiftUI workspace UI
+Phase 6: Native workspace UI
 Objectives
-- Deliver full product UI replacing template shell.
+- Turn the current inspection-oriented workspace into an end-to-end scheduling tool.
 Tasks
-- App model + coordinator wiring for all actions.
-- Weekly calendar and 6-week grid views.
-- Staff list/editor, settings view, import/export view.
-- Stats and alerts panels.
-- Toolbar and command actions for regeneration/swap/import/export.
+- Keep [StaffSchedulerAppModel] as the main UI boundary for workspace actions.
+- Maintain staff list/editor and settings editing flows.
+- Maintain manual assignment editing UI.
+- Maintain regeneration and swap actions in the workspace.
+- Add stats, shortages, and alert panels that reflect analytics services.
+- Add import/export UI only after persistence contracts are widened.
 Deliverable
-- End-to-end usable native UI on macOS.
+- End-to-end usable native UI for schedule generation and day-to-day adjustment.
 Tests
-- App model tests for action/state transitions.
+- App model action/state transition tests.
+- Focused UI behavior tests where interaction logic becomes nontrivial.
 Status
-- In progress: shell, generation controls, schedule summary, and read-only schedule inspection are implemented.
+- In progress: generation, hydration, workspace editing, manual assignment operations, and regeneration UI are implemented; analytics surfaces, import/export UI, and release polish are not.
 
 Phase 7: Stabilization and release hardening
 Objectives
-- Make the app production-ready.
+- Make the app operationally safe and production-ready.
 Tasks
-- Add error surfaces and recovery paths.
-- Improve logging and diagnostics.
-- Performance pass for generation and large rosters.
-- Accessibility and keyboard navigation pass.
-- Final QA checklist and regression pass.
+- Improve error surfaces and recovery paths.
+- Add logging and diagnostics for schedule generation and persistence failures.
+- Run a performance pass for larger staff pools and longer schedules.
+- Perform accessibility and keyboard-navigation review.
+- Complete final QA and regression validation.
 Deliverable
 - Release candidate build.
 Status
 - Not started.
 
-Rule policy set (native baseline)
+Rule policy set (current native baseline)
 - Hard constraints
 - Role matching.
 - One shift per person per day.
-- Qualification requirements for opener/closer slots.
+- Qualification and eligibility filtering.
 - Explicit PTO date blocks.
-- Recurring blocked days, with explicit date-to-work override behavior.
+- Recurring blocked-day handling and requested-day-on support where represented by the current models.
 
 - Soft/fairness priorities
-- Weekly shift balancing by role.
-- Consecutive-day pressure controls.
-- Saturday distribution fairness.
-- Position fairness for key PCT slots.
-- Preference handling (extra shifts, prefer three, max two consecutive, etc.).
+- Candidate scoring and fairness balancing through the current scoring pipeline.
+- Consecutive-day pressure controls where represented by current rules/preferences.
+- Saturday and role distribution fairness as supported by the baseline scorer/stats pipeline.
+- Additional balancing refinements should be added only with fixture coverage.
 
 Quality gates per phase
 - Build succeeds in Xcode.
-- New/updated tests pass for changed scope.
-- No unresolved compiler warnings in touched files.
-- Documentation updates recorded in Docs/Rebuild_Log.md.
+- New or updated tests pass for changed scope.
+- No unresolved compiler issues in touched files.
+- Documentation updates recorded in [Docs/Rebuild_Log.md].
 
-Implementation order (next concrete files)
-1. UI/RootWorkspaceView.swift
-2. AppModel/StaffSchedulerAppModel.swift
-3. AppCore/ScheduleWorkspaceCoordinator.swift
-4. AppCore/WorkspaceState.swift
-5. Scheduling/Analytics/FairnessStatsCalculator.swift
-6. Scheduling/Analytics/CoverageValidator.swift
-7. Persistence/LocalAppRepository.swift
-8. Persistence/FileWorkspaceStateStore.swift
-9. Shared/DateMath.swift
+Implementation order (next concrete work)
+1. Scheduling/Analytics/FairnessStatsCalculator.swift
+2. Scheduling/Analytics/CoverageValidator.swift
+3. AppModel/StaffSchedulerAppModel.swift
+4. UI/RootWorkspaceView.swift
+5. Persistence/WorkspaceStateStore.swift
+6. Persistence/AppRepository.swift
+7. AppCore/WorkspaceState.swift
+8. AppCore/ScheduleWorkspaceCoordinator.swift
+9. Scheduling/Actions/ShiftSwapValidator.swift
 10. Docs/Rebuild_Log.md
+
+Recommended next milestone
+1. Surface fairness and coverage analytics through [StaffSchedulerAppModel] and [RootWorkspaceView].
+2. Harden operator workflows around manual edits, swap validation, and attention/shortage visibility.
+3. Add schema migration hooks plus malformed-payload tests for workspace persistence.
+4. Decide and implement native import/export once the workspace schema is stable enough.
+5. Finish cleanup debt and release hardening after analytics and persistence contracts settle.
 
 Test-first priority list
 1. StaffSchedulerAppModelTests.swift
-2. FileWorkspaceStateStoreTests.swift
-3. LocalAppRepositoryTests.swift
-4. CoverageValidatorTests.swift
-5. FairnessStatsCalculatorTests.swift
-6. ScheduleWorkspaceCoordinatorTests.swift
-7. DateMathTests.swift
-8. RegenerationServiceTests.swift
-9. ShiftSwapValidatorTests.swift
+2. LocalAppRepositoryTests.swift
+3. FileWorkspaceStateStoreTests.swift
+4. WorkspaceStateTests.swift
+5. ScheduleWorkspaceCoordinatorTests.swift
+6. ShiftSwapValidatorTests.swift
+7. FairnessStatsCalculatorTests.swift
+8. CoverageValidatorTests.swift
+9. RegenerationServiceTests.swift
 10. ImportExportCodecTests.swift
 
-Risk register (initial)
-- Rule complexity can create unintended interactions; mitigate with focused fixture tests.
-- Regeneration semantics can drift from user expectation; mitigate with explicit UX language and tests.
-- Persistence schema changes can break old saved data; mitigate with versioned codec/migration strategy.
-- UI complexity can leak business logic into views; mitigate with app model/service boundaries.
+Risk register
+- The project can look more complete than it is because foundation layers are implemented while key operator workflows are still absent.
+- Regeneration semantics can drift from user expectation unless lock behavior is defined before UI expansion.
+- Expanding persistence from schedule snapshots to full workspace state can create migration churn if versioning is delayed.
+- Template leftovers can confuse future implementation decisions and target membership if not cleaned up.
+- UI work can still leak business logic into views unless app model and app/core boundaries stay disciplined.
 
-Definition of “ready to begin rebuild coding”
-- Superseded by current project state.
-- Rebuild coding is already underway; use this file to track remaining scope and sequence rather than initial readiness.
+Definition of ready for the next implementation cycle
+- Baseline build is green.
+- Foundation layers are already in place.
+- The next cycle should focus on analytics surfacing, persistence hardening, and release-quality operator workflows, not on rebuilding core scheduling primitives that already exist.
 
 Notes
-- Legacy PWA remains reference-only until archive; it is not a compatibility target.
-- If business policy changes, update this file and Rebuild_Log.md before implementation drift occurs.
-- Current narrow UI trajectory: continue with small, testable schedule-inspection improvements before expanding into editing or broader workspace workflows.
+- Legacy PWA remains reference-only; it is not a compatibility target.
+- Update this file and [Docs/Rebuild_Log.md] whenever remaining scope changes materially.
+- Current priority should shift from baseline editing/regeneration capability to analytics surfacing, persistence hardening, and release-quality workflow polish.

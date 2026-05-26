@@ -2,6 +2,7 @@ import Foundation
 
 protocol AppRepository {
     func loadWorkspaceState() throws -> WorkspaceState
+    func saveWorkspaceState(_ state: WorkspaceState) throws
     func saveGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws
     func saveManualSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws
     func clearSchedules() throws
@@ -28,19 +29,25 @@ struct LocalAppRepository: AppRepository {
         try store.load() ?? .empty
     }
 
+    func saveWorkspaceState(_ state: WorkspaceState) throws {
+        try store.save(state)
+    }
+
     func saveGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date = Date()) throws {
         var state = try loadWorkspaceState()
-        state.generatedSchedule = SavedSchedule(schedule: schedule, savedAt: savedAt)
-        try store.save(state)
+        state.applyGeneratedSchedule(schedule, savedAt: savedAt)
+        try saveWorkspaceState(state)
     }
 
     func saveManualSchedule(_ schedule: ScheduleBlock, savedAt: Date = Date()) throws {
         var state = try loadWorkspaceState()
-        state.manualSchedule = SavedSchedule(schedule: schedule, savedAt: savedAt)
-        try store.save(state)
+        state.applyManualSchedule(schedule, savedAt: savedAt)
+        try saveWorkspaceState(state)
     }
 
     func clearSchedules() throws {
-        try store.clear()
+        var state = try loadWorkspaceState()
+        state.clearSchedules()
+        try saveWorkspaceState(state)
     }
 }

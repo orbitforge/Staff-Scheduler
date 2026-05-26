@@ -6,6 +6,20 @@ protocol WorkspaceStateStore {
     func clear() throws
 }
 
+enum WorkspaceStateStoreLoadError: LocalizedError, Equatable, Sendable {
+    case malformedPayload(String)
+    case unsupportedSchemaVersion(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .malformedPayload(let detail):
+            return "Workspace state file is malformed: \(detail)"
+        case .unsupportedSchemaVersion(let version):
+            return "Workspace state file uses unsupported schema version \(version)."
+        }
+    }
+}
+
 struct FileWorkspaceStateStore: WorkspaceStateStore {
     let fileURL: URL
     let fileManager: FileManager
@@ -30,7 +44,13 @@ struct FileWorkspaceStateStore: WorkspaceStateStore {
         }
 
         let data = try Data(contentsOf: fileURL)
-        return try decoder.decode(WorkspaceState.self, from: data)
+        do {
+            return try decoder.decode(WorkspaceState.self, from: data)
+        } catch WorkspaceSchemaError.unsupportedVersion(let version) {
+            throw WorkspaceStateStoreLoadError.unsupportedSchemaVersion(version)
+        } catch let error as DecodingError {
+            throw WorkspaceStateStoreLoadError.malformedPayload(String(describing: error))
+        }
     }
 
     func save(_ state: WorkspaceState) throws {

@@ -55,5 +55,156 @@ struct EligibilityFilterTests {
         #expect(failResult.isEligible == false)
         #expect(failResult.rejectionReasons == [.alreadyAssignedSameDay])
     }
+
+    @Test
+    func pctWeeklyHardCapExcludesWhenAtLimitWithoutExtra() {
+        var stats = RunningScheduleStats()
+        for date in ["2026-03-29", "2026-03-30", "2026-03-31", "2026-04-01"] {
+            stats.recordAssignment(
+                staffID: "pct-1",
+                date: SchedulingTestFixtures.date(date),
+                weekday: DateMath.jsWeekday(for: SchedulingTestFixtures.date(date)),
+                weekIndex: 0
+            )
+        }
+
+        let result = filter.evaluate(
+            staff: SchedulingTestFixtures.makeStaff(
+                id: "pct-1",
+                role: .pct,
+                preferences: StaffPreferences(wantExtraShifts: false)
+            ),
+            shift: SchedulingTestFixtures.makeShift(role: .pct),
+            dayContext: SchedulingTestFixtures.makeDayContext(
+                isoDate: "2026-04-02",
+                weekday: .thursday,
+                weekIndex: 0,
+                runningStats: stats
+            )
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.pctWeeklyHardCapReached])
+    }
+
+    @Test
+    func rnWeeklyHardCapExcludesWhenAtLimitWithoutRequest() {
+        var stats = RunningScheduleStats()
+        for date in ["2026-03-29", "2026-03-30", "2026-03-31"] {
+            stats.recordAssignment(
+                staffID: "rn-1",
+                date: SchedulingTestFixtures.date(date),
+                weekday: DateMath.jsWeekday(for: SchedulingTestFixtures.date(date)),
+                weekIndex: 0
+            )
+        }
+
+        let result = filter.evaluate(
+            staff: SchedulingTestFixtures.makeStaff(
+                id: "rn-1",
+                role: .rn
+            ),
+            shift: SchedulingTestFixtures.makeShift(role: .rn),
+            dayContext: SchedulingTestFixtures.makeDayContext(
+                isoDate: "2026-04-02",
+                weekday: .thursday,
+                weekIndex: 0,
+                runningStats: stats
+            )
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.rnWeeklyHardCapReached])
+    }
+
+    @Test
+    func requestedDayOnDoesNotOverrideRnWeeklyHardCap() {
+        let date = SchedulingTestFixtures.date("2026-04-02")
+        var stats = RunningScheduleStats()
+        for workedDate in ["2026-03-29", "2026-03-30", "2026-03-31"] {
+            stats.recordAssignment(
+                staffID: "rn-1",
+                date: SchedulingTestFixtures.date(workedDate),
+                weekday: DateMath.jsWeekday(for: SchedulingTestFixtures.date(workedDate)),
+                weekIndex: 0
+            )
+        }
+
+        let result = filter.evaluate(
+            staff: SchedulingTestFixtures.makeStaff(
+                id: "rn-1",
+                role: .rn,
+                requestedDaysOn: [RequestedDayOn(date: date, shiftPreference: .any)]
+            ),
+            shift: SchedulingTestFixtures.makeShift(role: .rn),
+            dayContext: SchedulingTestFixtures.makeDayContext(
+                isoDate: "2026-04-02",
+                weekday: .thursday,
+                weekIndex: 0,
+                runningStats: stats
+            )
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.rnWeeklyHardCapReached])
+    }
+
+    @Test
+    func rnNonRequestedDayIsReservedWhenWeeklyRequestedDaysFillTheCap() {
+        let date = SchedulingTestFixtures.date("2026-04-02")
+
+        let result = filter.evaluate(
+            staff: SchedulingTestFixtures.makeStaff(
+                id: "rn-1",
+                role: .rn,
+                requestedDaysOn: [
+                    RequestedDayOn(date: SchedulingTestFixtures.date("2026-03-29"), shiftPreference: .any),
+                    RequestedDayOn(date: SchedulingTestFixtures.date("2026-03-30"), shiftPreference: .any),
+                    RequestedDayOn(date: SchedulingTestFixtures.date("2026-03-31"), shiftPreference: .any)
+                ]
+            ),
+            shift: SchedulingTestFixtures.makeShift(role: .rn),
+            dayContext: SchedulingTestFixtures.makeDayContext(
+                isoDate: "2026-04-02",
+                weekday: .thursday
+            )
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.rnWeeklyHardCapReached])
+    }
+
+    @Test
+    func requestedDayOnDoesNotOverridePctWeeklyHardCap() {
+        let date = SchedulingTestFixtures.date("2026-04-02")
+        var stats = RunningScheduleStats()
+        for workedDate in ["2026-03-29", "2026-03-30", "2026-03-31", "2026-04-01"] {
+            stats.recordAssignment(
+                staffID: "pct-1",
+                date: SchedulingTestFixtures.date(workedDate),
+                weekday: DateMath.jsWeekday(for: SchedulingTestFixtures.date(workedDate)),
+                weekIndex: 0
+            )
+        }
+
+        let result = filter.evaluate(
+            staff: SchedulingTestFixtures.makeStaff(
+                id: "pct-1",
+                role: .pct,
+                requestedDaysOn: [RequestedDayOn(date: date, shiftPreference: .any)],
+                preferences: StaffPreferences(wantExtraShifts: false)
+            ),
+            shift: SchedulingTestFixtures.makeShift(role: .pct),
+            dayContext: SchedulingTestFixtures.makeDayContext(
+                isoDate: "2026-04-02",
+                weekday: .thursday,
+                weekIndex: 0,
+                runningStats: stats
+            )
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.pctWeeklyHardCapReached])
+    }
 }
 #endif

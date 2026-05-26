@@ -13,9 +13,12 @@ enum SchedulingTestFixtures {
         role: Role = .rn,
         canOpen: Bool = true,
         canClose: Bool = true,
+        isFloat: Bool = false,
+        floatDays: [Weekday] = [],
         blockedDays: [Weekday] = [],
         unavailableDates: [Date] = [],
-        requestedDaysOn: [RequestedDayOn] = []
+        requestedDaysOn: [RequestedDayOn] = [],
+        preferences: StaffPreferences = StaffPreferences()
     ) -> Staff {
         Staff(
             id: id,
@@ -23,9 +26,12 @@ enum SchedulingTestFixtures {
             role: role,
             canOpen: canOpen,
             canClose: canClose,
+            isFloat: isFloat,
+            floatDays: floatDays,
             blockedDays: blockedDays,
             unavailableDates: unavailableDates,
-            requestedDaysOn: requestedDaysOn
+            requestedDaysOn: requestedDaysOn,
+            preferences: preferences
         )
     }
 
@@ -50,12 +56,16 @@ enum SchedulingTestFixtures {
     static func makeDayContext(
         isoDate: String = "2026-04-01",
         weekday: Weekday = .wednesday,
-        assignedStaffIDs: Set<String> = []
+        assignedStaffIDs: Set<String> = [],
+        weekIndex: Int = 0,
+        runningStats: RunningScheduleStats = RunningScheduleStats()
     ) -> EligibilityDayContext {
         EligibilityDayContext(
             date: date(isoDate),
             weekday: weekday,
-            assignedStaffIDs: assignedStaffIDs
+            assignedStaffIDs: assignedStaffIDs,
+            weekIndex: weekIndex,
+            runningStats: runningStats
         )
     }
 

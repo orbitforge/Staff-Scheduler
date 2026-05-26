@@ -22,5 +22,28 @@ struct EligibilityKernelIntegrationTests {
 
         #expect(generationResult == swapResult)
     }
+
+    @Test
+    func assignmentPlacementUsesStoredSlotTypeForManualValidation() {
+        let validator = ShiftSwapValidator()
+        let assignment = Assignment(
+            role: .rn,
+            position: 0,
+            slotType: .opener,
+            staffId: ScheduleConstants.unfilledStaffID,
+            staffName: ScheduleConstants.unfilledLabel
+        )
+        let staff = SchedulingTestFixtures.makeStaff(id: "rn-12", role: .rn, canOpen: false)
+
+        let result = validator.evaluateAssignmentPlacement(
+            staff: staff,
+            assignment: assignment,
+            on: SchedulingTestFixtures.date("2026-04-06"),
+            assignedStaffIDs: []
+        )
+
+        #expect(result.isEligible == false)
+        #expect(result.rejectionReasons == [.missingOpenerQualification])
+    }
 }
 #endif

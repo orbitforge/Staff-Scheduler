@@ -98,5 +98,38 @@ struct FairnessStatsCalculatorTests {
         #expect(report.staffReports[0].totalAssignments == 1)
         #expect(report.staffReports[0].weeklyAssignments == [1])
     }
+
+    @Test
+    func calculateAggregatesMixedRoleFilledAndUnfilledTotals() {
+        let date = SchedulingTestFixtures.date("2026-04-01")
+        let scheduleBlock = ScheduleBlock(
+            startDate: date,
+            weeks: 1,
+            days: [
+                DaySchedule(
+                    date: date,
+                    isClosed: false,
+                    assignments: [
+                        Assignment(role: .rn, position: 0, staffId: "rn-1", staffName: "RN 1"),
+                        Assignment(role: .pct, position: 0, staffId: "pct-1", staffName: "PCT 1"),
+                        .unfilled(role: .pct, position: 1)
+                    ]
+                )
+            ]
+        )
+
+        let staffPool = [
+            SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn),
+            SchedulingTestFixtures.makeStaff(id: "pct-1", name: "PCT 1", role: .pct),
+            SchedulingTestFixtures.makeStaff(id: "pct-2", name: "PCT 2", role: .pct)
+        ]
+
+        let report = calculator.calculate(scheduleBlock: scheduleBlock, staffPool: staffPool)
+
+        #expect(report.totalFilledAssignments == 2)
+        #expect(report.totalUnfilledAssignments == 1)
+        #expect(report.staffReports.count == 3)
+        #expect(report.staffReports.first(where: { $0.staffID == "pct-2" })?.totalAssignments == 0)
+    }
 }
 #endif
