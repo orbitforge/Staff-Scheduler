@@ -60,6 +60,11 @@ struct RootWorkspaceView: View {
                 Text(overview.savedStateLabel)
                     .font(.subheadline.weight(.semibold))
 
+                if model.hasStaleManualScheduleWarning {
+                    staleManualScheduleWarning
+                        .padding(.vertical, 2)
+                }
+
                 scheduleSnapshotMetrics(for: overview)
                     .padding(.vertical, 2)
 
@@ -1563,6 +1568,30 @@ struct RootWorkspaceView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    private var staleManualScheduleWarning: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Manual schedule may be stale after staff or settings changes.", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
+
+            HStack {
+                Button("Regenerate") {
+                    runAction {
+                        try model.regenerateStaleManualSchedule()
+                    }
+                }
+
+                Button("Clear Schedule", role: .destructive) {
+                    runAction {
+                        try model.clearSchedules()
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var generationStartDateBinding: Binding<Date> {

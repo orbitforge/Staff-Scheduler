@@ -174,6 +174,7 @@ struct WorkspaceState: Codable, Equatable, Sendable {
     var settings: WorkspaceSettings
     var generatedSchedule: SavedSchedule?
     var manualSchedule: SavedSchedule?
+    var isManualScheduleStale: Bool
 
     init(
         referenceDate: Date = Date(),
@@ -181,13 +182,15 @@ struct WorkspaceState: Codable, Equatable, Sendable {
         staff: [Staff]? = nil,
         settings: WorkspaceSettings? = nil,
         generatedSchedule: SavedSchedule? = nil,
-        manualSchedule: SavedSchedule? = nil
+        manualSchedule: SavedSchedule? = nil,
+        isManualScheduleStale: Bool = false
     ) {
         self.schema = schema
         self.staff = staff ?? Self.defaultStaff
         self.settings = settings ?? WorkspaceSettings.appDefault(referenceDate: referenceDate)
         self.generatedSchedule = generatedSchedule
         self.manualSchedule = manualSchedule
+        self.isManualScheduleStale = manualSchedule == nil ? false : isManualScheduleStale
     }
 
     static let empty = WorkspaceState()
@@ -256,6 +259,7 @@ struct WorkspaceState: Codable, Equatable, Sendable {
         case settings
         case generatedSchedule
         case manualSchedule
+        case isManualScheduleStale
     }
 
     init(from decoder: Decoder) throws {
@@ -267,6 +271,13 @@ struct WorkspaceState: Codable, Equatable, Sendable {
             ?? WorkspaceSettings.appDefault()
         generatedSchedule = try container.decodeIfPresent(SavedSchedule.self, forKey: .generatedSchedule)
         manualSchedule = try container.decodeIfPresent(SavedSchedule.self, forKey: .manualSchedule)
+        isManualScheduleStale = manualSchedule == nil
+            ? false
+            : (try container.decodeIfPresent(Bool.self, forKey: .isManualScheduleStale) ?? false)
+    }
+
+    var hasStaleManualScheduleWarning: Bool {
+        manualSchedule != nil && isManualScheduleStale
     }
 
     var activeScheduleSource: ActiveScheduleSource? {
@@ -287,10 +298,14 @@ struct WorkspaceState: Codable, Equatable, Sendable {
 
     mutating func applyGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date = Date()) {
         generatedSchedule = SavedSchedule(schedule: schedule, savedAt: savedAt)
+        if manualSchedule == nil {
+            isManualScheduleStale = false
+        }
     }
 
     mutating func applyManualSchedule(_ schedule: ScheduleBlock, savedAt: Date = Date()) {
         manualSchedule = SavedSchedule(schedule: schedule, savedAt: savedAt)
+        isManualScheduleStale = false
     }
 
     mutating func replaceActiveScheduleDay(
@@ -334,6 +349,7 @@ struct WorkspaceState: Codable, Equatable, Sendable {
     mutating func clearSchedules() {
         generatedSchedule = nil
         manualSchedule = nil
+        isManualScheduleStale = false
     }
 
     mutating func updateStaff(

@@ -43,7 +43,8 @@ struct FileWorkspaceStateStoreTests {
             manualSchedule: SavedSchedule(
                 schedule: makeSchedule(startISO: "2026-04-08"),
                 savedAt: SchedulingTestFixtures.date("2026-04-10")
-            )
+            ),
+            isManualScheduleStale: true
         )
 
         try store.save(state)
@@ -360,6 +361,38 @@ struct FileWorkspaceStateStoreTests {
     }
 
     @Test
+    func loadDefaultsMissingManualScheduleStaleMarkerToFalse() throws {
+        let directoryURL = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directoryURL) }
+
+        let fileURL = directoryURL.appendingPathComponent("workspace-state.json")
+        let store = FileWorkspaceStateStore(fileURL: fileURL)
+        let legacy = LegacyWorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-legacy", name: "RN Legacy", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-19"),
+                generationWeekCount: 2,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .sunday, rnCount: 1, pctCount: 1)
+                ]
+            ),
+            generatedSchedule: SavedSchedule(schedule: makeSchedule(startISO: "2026-04-19")),
+            manualSchedule: SavedSchedule(schedule: makeSchedule(startISO: "2026-04-26"))
+        )
+
+        let data = try JSONEncoder().encode(legacy)
+        try data.write(to: fileURL, options: .atomic)
+
+        let loaded = try #require(try store.load())
+
+        #expect(loaded.manualSchedule == legacy.manualSchedule)
+        #expect(loaded.isManualScheduleStale == false)
+        #expect(loaded.hasStaleManualScheduleWarning == false)
+    }
+
+    @Test
     func loadThrowsMalformedPayloadErrorForInvalidJSON() throws {
         let directoryURL = makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directoryURL) }
@@ -469,6 +502,7 @@ struct FileWorkspaceStateStoreTests {
         #expect(loaded.generatedSchedule?.schedule.days.first?.assignments.first?.isLocked == false)
         #expect(loaded.generatedSchedule?.schedule.days.first?.assignments.first?.isAlert == false)
         #expect(loaded.generatedSchedule?.schedule.days.first?.assignments.first?.alertMessage == nil)
+        #expect(loaded.isManualScheduleStale == false)
     }
 
     @Test

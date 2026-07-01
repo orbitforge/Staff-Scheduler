@@ -17,6 +17,7 @@ struct WorkspaceStateTests {
         #expect(state.settings.dailyConstraints.count == 6)
         #expect(state.activeSchedule == nil)
         #expect(state.activeScheduleSource == nil)
+        #expect(state.isManualScheduleStale == false)
     }
 
     @Test
@@ -76,14 +77,17 @@ struct WorkspaceStateTests {
         state.applyGeneratedSchedule(generated, savedAt: SchedulingTestFixtures.date("2026-04-03"))
         #expect(state.generatedSchedule?.schedule == generated)
         #expect(state.activeScheduleSource == .generated)
+        #expect(state.isManualScheduleStale == false)
 
         state.applyManualSchedule(manual, savedAt: SchedulingTestFixtures.date("2026-04-10"))
         #expect(state.manualSchedule?.schedule == manual)
         #expect(state.activeScheduleSource == .manual)
+        #expect(state.isManualScheduleStale == false)
 
         state.clearSchedules()
         #expect(state.generatedSchedule == nil)
         #expect(state.manualSchedule == nil)
+        #expect(state.isManualScheduleStale == false)
         #expect(state.staff == staff)
         #expect(state.settings == settings)
         #expect(state.schema == .current)

@@ -2,43 +2,6 @@ import Combine
 import Foundation
 import SwiftUI
 
-struct ActiveScheduleSummary: Equatable, Sendable {
-    var startDateISO: String
-    var endDateISO: String
-    var totalDays: Int
-    var closedDays: Int
-    var assignmentCount: Int
-    var unfilledCount: Int
-
-    init(schedule: ScheduleBlock) {
-        let sortedDays = schedule.days.sorted(by: { $0.date < $1.date })
-        let lastDate = sortedDays.last?.date ?? schedule.startDate
-
-        startDateISO = DateMath.formatISODate(schedule.startDate)
-        endDateISO = DateMath.formatISODate(lastDate)
-        totalDays = sortedDays.count
-        closedDays = sortedDays.filter(\.isClosed).count
-        assignmentCount = sortedDays.reduce(0) { $0 + $1.assignments.count }
-        unfilledCount = sortedDays.reduce(0) { runningTotal, day in
-            runningTotal + day.assignments.filter(\.isUnfilled).count
-        }
-    }
-}
-
-struct ActiveScheduleMetadata: Equatable, Sendable {
-    var source: ActiveScheduleSource
-    var scheduleStartDateISO: String
-    var scheduleWeekCount: Int
-    var scheduleSpanDays: Int
-
-    init(source: ActiveScheduleSource, schedule: ScheduleBlock) {
-        self.source = source
-        scheduleStartDateISO = DateMath.formatISODate(schedule.startDate)
-        scheduleWeekCount = max(1, schedule.weeks)
-        scheduleSpanDays = scheduleWeekCount * 7
-    }
-}
-
 enum ActiveScheduleExportError: LocalizedError, Equatable, Sendable {
     case noActiveSchedule
 
@@ -47,329 +10,6 @@ enum ActiveScheduleExportError: LocalizedError, Equatable, Sendable {
         case .noActiveSchedule:
             return "No active schedule is available to export."
         }
-    }
-}
-
-struct ActiveScheduleHumanReadablePayload: Equatable, Sendable, Identifiable {
-    let id: String
-    let fileName: String
-    let text: String
-
-    init(source: ActiveScheduleSource, savedSchedule: SavedSchedule, staffPool: [Staff]) {
-        let schedule = savedSchedule.schedule
-        let sortedDays = schedule.days
-            .sorted(by: { $0.date < $1.date })
-            .filter { $0.dayOfWeek != .sunday }
-        let scheduleStartDateISO = DateMath.formatISODate(schedule.startDate)
-
-        id = "staff-schedule-\(source.rawValue)-\(scheduleStartDateISO)"
-        fileName = "\(id).txt"
-        text = Self.makeText(
-            source: source,
-            savedSchedule: savedSchedule,
-            staffPool: staffPool,
-            schedule: schedule,
-            sortedDays: sortedDays
-        )
-    }
-
-    private static func makeText(
-        source: ActiveScheduleSource,
-        savedSchedule: SavedSchedule,
-        staffPool: [Staff],
-        schedule: ScheduleBlock,
-        sortedDays: [DaySchedule]
-    ) -> String {
-        let orderedStaff = staffPool.enumerated()
-            .sorted { lhs, rhs in
-                if lhs.element.role != rhs.element.role {
-                    return lhs.element.role == .pct
-                }
-
-                return lhs.offset < rhs.offset
-            }
-            .map(\.element)
-
-        let headerRow = ["Staff"] + sortedDays.map { dayHeader(for: $0) }
-        let bodyRows = orderedStaff.map { staff in
-            [staff.name] + sortedDays.map { dayCellText(for: staff, day: $0) }
-        }
-
-        let metadataRows = [
-            ["Schedule Source", activeScheduleSourceLabel(source)],
-            ["Saved", DateMath.formatISODate(savedSchedule.savedAt)],
-            ["Range", "\(DateMath.formatISODate(schedule.startDate)) to \(DateMath.formatISODate(sortedDays.last?.date ?? schedule.startDate))"],
-            ["Weeks", String(max(1, schedule.weeks))]
-        ]
-
-        let allRows = metadataRows + [[]] + [headerRow] + bodyRows
-        return allRows.map(pipeRow).joined(separator: "\n")
-    }
-
-    private static func formattedHours(_ hours: Double) -> String {
-        if hours.rounded() == hours {
-            return String(Int(hours))
-        }
-
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: hours)) ?? String(hours)
-    }
-
-    private static func dayHeader(for day: DaySchedule) -> String {
-        let incompleteMarker = day.isClosed == false && day.assignments.contains(where: \.isUnfilled) ? "*" : ""
-        return "\(DateMath.formatISODate(day.date))\(incompleteMarker)"
-    }
-
-    private static func dayCellText(
-        for staff: Staff,
-        day: DaySchedule
-    ) -> String {
-        if day.isClosed {
-            return ""
-        }
-
-        if staff.hasPTO(on: day.date) {
-            return "RO"
-        }
-
-        if let assignment = day.assignments.first(where: { $0.staffId == staff.id }) {
-            return String(assignment.position + 1)
-        }
-
-        return ""
-    }
-
-    private static func pipeRow(_ columns: [String]) -> String {
-        columns.map(pipeEscape).joined(separator: "|")
-    }
-
-    private static func pipeEscape(_ value: String) -> String {
-        guard value.contains("|") || value.contains("\n") || value.contains("\r") else {
-            return value
-        }
-
-        let sanitized = value
-            .replacingOccurrences(of: "|", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-        return sanitized
-    }
-}
-
-struct ActiveScheduleExportPayload: Equatable, Sendable {
-    let fileName: String
-    let csvText: String
-
-    init(source: ActiveScheduleSource, savedSchedule: SavedSchedule) {
-        let schedule = savedSchedule.schedule
-        let sortedDays = schedule.days
-            .sorted(by: { $0.date < $1.date })
-            .filter { $0.dayOfWeek != .sunday }
-        let scheduleStartDateISO = DateMath.formatISODate(schedule.startDate)
-        fileName = "staff-schedule-\(source.rawValue)-\(scheduleStartDateISO).csv"
-        csvText = ActiveScheduleExportPayload.makeCSVText(
-            source: source,
-            savedSchedule: savedSchedule,
-            schedule: schedule,
-            sortedDays: sortedDays
-        )
-    }
-
-    func write(to url: URL) throws {
-        try csvText.write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    private static func makeCSVText(
-        source: ActiveScheduleSource,
-        savedSchedule: SavedSchedule,
-        schedule: ScheduleBlock,
-        sortedDays: [DaySchedule]
-    ) -> String {
-        var lines: [String] = []
-        lines.append(csvRow(
-            [
-                "schedule_source",
-                "saved_at_iso",
-                "schedule_start_date_iso",
-                "schedule_week_count",
-                "day_date_iso",
-                "day_weekday",
-                "day_state",
-                "day_assignment_count",
-                "day_unfilled_count",
-                "day_alert_count",
-                "day_has_coverage_gap",
-                "day_has_attention_items",
-                "assignment_role",
-                "assignment_position",
-                "assignment_slot_type",
-                "staff_id",
-                "staff_name",
-                "hours",
-                "is_locked",
-                "is_alert",
-                "alert_message"
-            ]
-        ))
-
-        for day in sortedDays {
-            let sortedAssignments = day.assignments.sorted(by: activeScheduleAssignmentSortKey)
-            let dayColumns = [
-                sourceLabel(source),
-                DateMath.formatISODate(savedSchedule.savedAt),
-                DateMath.formatISODate(schedule.startDate),
-                String(max(1, schedule.weeks)),
-                DateMath.formatISODate(day.date),
-                day.dayOfWeek.shortName,
-                day.isClosed ? ActiveScheduleDayState.closed.rawValue : ActiveScheduleDayState.open.rawValue,
-                String(day.assignments.count),
-                String(day.assignments.filter(\.isUnfilled).count),
-                String(day.assignments.filter(\.isAlert).count),
-                String(day.isClosed == false && day.assignments.contains(where: \.isUnfilled)),
-                String(day.isClosed == false && (day.assignments.contains(where: \.isUnfilled) || day.assignments.contains(where: \.isAlert)))
-            ]
-
-            if sortedAssignments.isEmpty {
-                lines.append(csvRow(dayColumns + Array(repeating: "", count: 9)))
-                continue
-            }
-
-            for assignment in sortedAssignments {
-                lines.append(
-                    csvRow(
-                        dayColumns + [
-                            assignment.role.rawValue,
-                            String(assignment.position + 1),
-                            assignment.slotType.rawValue,
-                            assignment.staffId,
-                            assignment.staffName,
-                            assignment.hours.map(formattedHours) ?? "",
-                            String(assignment.isLocked),
-                            String(assignment.isAlert),
-                            assignment.alertMessage ?? ""
-                        ]
-                    )
-                )
-            }
-        }
-
-        return lines.joined(separator: "\n")
-    }
-
-    private static func sourceLabel(_ source: ActiveScheduleSource) -> String {
-        switch source {
-        case .generated:
-            return "Generated"
-        case .manual:
-            return "Manual"
-        }
-    }
-
-    private static func formattedHours(_ hours: Double) -> String {
-        if hours.rounded() == hours {
-            return String(Int(hours))
-        }
-
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: hours)) ?? String(hours)
-    }
-
-    private static func csvRow(_ columns: [String]) -> String {
-        columns.map(csvEscape).joined(separator: ",")
-    }
-
-    private static func csvEscape(_ value: String) -> String {
-        guard value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") else {
-            return value
-        }
-
-        let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
-        return "\"\(escaped)\""
-    }
-}
-
-struct ActiveScheduleOverview: Equatable, Sendable {
-    let savedStateLabel: String
-    let sourceLabel: String
-    let dateRangeLabel: String
-    let attentionWeekSummaryLabel: String
-    let staffingProgressLabel: String
-    let assignmentFillProgressLabel: String
-    let scheduleSpanLabel: String
-    let dayBreakdownLabel: String
-    let attentionSummaryLabel: String
-    let assignmentSummaryLabel: String
-    let hasAttentionItems: Bool
-
-    init(source: ActiveScheduleSource, savedSchedule: SavedSchedule) {
-        let schedule = savedSchedule.schedule
-        let sortedDays = schedule.days.sorted(by: { $0.date < $1.date })
-        let lastDate = sortedDays.last?.date ?? schedule.startDate
-        let openDays = sortedDays.filter { $0.isClosed == false }
-        let closedDayCount = sortedDays.count - openDays.count
-        let totalAssignmentCount = sortedDays.reduce(0) { $0 + $1.assignments.count }
-        let unfilledAssignmentCount = sortedDays.reduce(0) { runningTotal, day in
-            runningTotal + day.assignments.filter(\.isUnfilled).count
-        }
-        let alertAssignmentCount = sortedDays.reduce(0) { runningTotal, day in
-            runningTotal + day.assignments.filter(\.isAlert).count
-        }
-        let fullyStaffedOpenDayCount = openDays.filter { day in
-            day.assignments.isEmpty == false && day.assignments.allSatisfy { $0.isUnfilled == false }
-        }.count
-        let attentionDayCount = openDays.filter { day in
-            day.assignments.contains(where: \.isUnfilled) || day.assignments.contains(where: \.isAlert)
-        }.count
-        let filledAssignmentCount = totalAssignmentCount - unfilledAssignmentCount
-        let weekCount = max(1, schedule.weeks)
-        let attentionWeekCount = Set(
-            openDays.compactMap { day -> Int? in
-                guard day.assignments.contains(where: \.isUnfilled) || day.assignments.contains(where: \.isAlert) else {
-                    return nil
-                }
-
-                return DateMath.weekIndex(
-                    for: day.date,
-                    relativeTo: schedule.startDate,
-                    weekStartsOn: ScheduleConstants.weekStartsOn
-                )
-            }
-        ).count
-
-        sourceLabel = activeScheduleSourceLabel(source)
-        savedStateLabel = "\(sourceLabel) schedule • Saved \(DateMath.formatISODate(savedSchedule.savedAt))"
-        dateRangeLabel = "\(DateMath.formatISODate(schedule.startDate)) to \(DateMath.formatISODate(lastDate))"
-        attentionWeekSummaryLabel = makeAttentionWeekSummaryLabel(
-            attentionWeekCount: attentionWeekCount,
-            totalWeekCount: weekCount
-        )
-        staffingProgressLabel = "\(fullyStaffedOpenDayCount) of \(openDays.count) open days fully staffed"
-        assignmentFillProgressLabel = "\(filledAssignmentCount) of \(totalAssignmentCount) assignments filled"
-        scheduleSpanLabel = "\(weekCount) week(s) • \(weekCount * 7) day(s)"
-        dayBreakdownLabel = [
-            countLabel(openDays.count, singular: "open", plural: "open"),
-            countLabel(closedDayCount, singular: "closed", plural: "closed"),
-            countLabel(fullyStaffedOpenDayCount, singular: "fully staffed", plural: "fully staffed")
-        ]
-        .joined(separator: " • ")
-        attentionSummaryLabel = [
-            countLabel(attentionDayCount, singular: "attention day"),
-            countLabel(unfilledAssignmentCount, singular: "unfilled", plural: "unfilled"),
-            countLabel(alertAssignmentCount, singular: "alert")
-        ]
-        .joined(separator: " • ")
-        assignmentSummaryLabel = "\(totalAssignmentCount) assignments • \(filledAssignmentCount) filled"
-        hasAttentionItems = attentionDayCount > 0
     }
 }
 
@@ -1288,48 +928,42 @@ private func activeScheduleAssignmentSortKey(lhs: Assignment, rhs: Assignment) -
     return lhs.position < rhs.position
 }
 
-private func activeScheduleSourceLabel(_ source: ActiveScheduleSource) -> String {
-    switch source {
-    case .generated:
-        "Generated"
-    case .manual:
-        "Manual"
-    }
-}
-
-private func makeAttentionWeekSummaryLabel(attentionWeekCount: Int, totalWeekCount: Int) -> String {
-    if attentionWeekCount == 0 {
-        return "All \(totalWeekCount) weeks clear"
-    }
-
-    return "\(attentionWeekCount) of \(totalWeekCount) weeks need attention"
-}
-
 final class StaffSchedulerAppModel: ObservableObject {
     @Published private(set) var workspaceState: WorkspaceState
     @Published private(set) var isHydrated: Bool
     @Published private(set) var focusedScheduleDayID: String?
     @Published private(set) var hydrationError: WorkspaceHydrationError?
+    @Published private(set) var hasStaleManualScheduleWarning: Bool
 
     private var coordinator: ScheduleWorkspaceCoordinator
     private let scheduleGenerator: ScheduleGenerator
     private let fairnessStatsCalculator: FairnessStatsCalculator
     private let coverageValidator: CoverageValidator
+    private let exportService: ActiveScheduleExportService
+    private let projectionService: ActiveScheduleProjectionService
+    private let mutationController: WorkspaceMutationController
 
     init(
         coordinator: ScheduleWorkspaceCoordinator = ScheduleWorkspaceCoordinator(),
         scheduleGenerator: ScheduleGenerator = ScheduleGenerator(),
         fairnessStatsCalculator: FairnessStatsCalculator = FairnessStatsCalculator(),
-        coverageValidator: CoverageValidator = CoverageValidator()
+        coverageValidator: CoverageValidator = CoverageValidator(),
+        exportService: ActiveScheduleExportService = ActiveScheduleExportService(),
+        projectionService: ActiveScheduleProjectionService = ActiveScheduleProjectionService(),
+        mutationController: WorkspaceMutationController = WorkspaceMutationController()
     ) {
         self.coordinator = coordinator
         self.scheduleGenerator = scheduleGenerator
         self.fairnessStatsCalculator = fairnessStatsCalculator
         self.coverageValidator = coverageValidator
+        self.exportService = exportService
+        self.projectionService = projectionService
+        self.mutationController = mutationController
         self.workspaceState = coordinator.workspaceState
         self.isHydrated = false
         self.focusedScheduleDayID = nil
         self.hydrationError = nil
+        self.hasStaleManualScheduleWarning = coordinator.workspaceState.hasStaleManualScheduleWarning
     }
 
     var generationStartDate: Date {
@@ -1361,7 +995,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             return nil
         }
 
-        return ActiveScheduleSummary(schedule: schedule)
+        return projectionService.makeSummary(schedule: schedule)
     }
 
     var activeScheduleMetadata: ActiveScheduleMetadata? {
@@ -1372,7 +1006,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             return nil
         }
 
-        return ActiveScheduleMetadata(source: source, schedule: schedule)
+        return projectionService.makeMetadata(source: source, schedule: schedule)
     }
 
     func exportActiveSchedule() throws -> ActiveScheduleExportPayload {
@@ -1383,7 +1017,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             throw ActiveScheduleExportError.noActiveSchedule
         }
 
-        return ActiveScheduleExportPayload(source: source, savedSchedule: savedSchedule)
+        return exportService.makeCSVPayload(source: source, savedSchedule: savedSchedule)
     }
 
     func exportHumanReadableActiveSchedule() throws -> ActiveScheduleHumanReadablePayload {
@@ -1394,7 +1028,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             throw ActiveScheduleExportError.noActiveSchedule
         }
 
-        return ActiveScheduleHumanReadablePayload(
+        return exportService.makeHumanReadablePayload(
             source: source,
             savedSchedule: savedSchedule,
             staffPool: workspaceState.staff
@@ -1409,7 +1043,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             return nil
         }
 
-        return ActiveScheduleOverview(source: source, savedSchedule: savedSchedule)
+        return projectionService.makeOverview(source: source, savedSchedule: savedSchedule)
     }
 
     var activeScheduleAnalytics: ActiveScheduleAnalytics? {
@@ -1574,19 +1208,19 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateGenerationStartDate(_ startDate: Date) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             state.settings.generationStartDate = DateMath.preserveLocalCalendarDay(startDate)
         }
     }
 
     func updateGenerationWeekCount(_ weekCount: Int) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             state.settings.generationWeekCount = max(1, weekCount)
         }
     }
 
     func addStaff(role: Role = .rn) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             state.staff.append(
                 Staff(
                     id: UUID().uuidString,
@@ -1606,7 +1240,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffRole(id: String, role: Role) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.role = role
             }
@@ -1614,7 +1248,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func removeStaff(id: String) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             state.staff.removeAll(where: { $0.id == id })
         }
     }
@@ -1626,7 +1260,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffCanOpen(id: String, canOpen: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.canOpen = canOpen
             }
@@ -1634,7 +1268,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffCanClose(id: String, canClose: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.canClose = canClose
             }
@@ -1642,7 +1276,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffIsFloat(id: String, isFloat: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.isFloat = isFloat
             }
@@ -1650,7 +1284,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffPreferThreeDays(id: String, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.preferences.preferThreeDays = isEnabled
             }
@@ -1658,7 +1292,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffWantExtraShifts(id: String, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.preferences.wantExtraShifts = isEnabled
             }
@@ -1666,7 +1300,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffPreferFourDaysInARow(id: String, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.preferences.preferFourDaysInARow = isEnabled
             }
@@ -1674,7 +1308,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffMaxTwoConsecutive(id: String, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.preferences.maxTwoConsecutive = isEnabled
             }
@@ -1682,7 +1316,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffMaximizeSaturdays(id: String, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.preferences.maximizeSaturdays = isEnabled
             }
@@ -1690,7 +1324,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffFloatDay(id: String, weekday: Weekday, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setFloatDay(weekday, isEnabled: isEnabled)
             }
@@ -1698,7 +1332,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateStaffBlockedDay(id: String, weekday: Weekday, isEnabled: Bool) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setBlockedDay(weekday, isEnabled: isEnabled)
             }
@@ -1706,7 +1340,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func addStaffPTODate(id: String, date: Date) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setPTO(date, isEnabled: true)
             }
@@ -1714,7 +1348,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func removeStaffPTODate(id: String, date: Date) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setPTO(date, isEnabled: false)
             }
@@ -1722,7 +1356,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func addStaffRequestedDay(id: String, date: Date, shiftPreference: RequestedShiftPreference) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setRequestedDay(on: date, shiftPreference: shiftPreference)
             }
@@ -1734,7 +1368,7 @@ final class StaffSchedulerAppModel: ObservableObject {
         date: Date,
         shiftPreference: RequestedShiftPreference
     ) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.setRequestedDay(on: date, shiftPreference: shiftPreference)
             }
@@ -1742,7 +1376,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func removeStaffRequestedDay(id: String, date: Date) throws {
-        try persistWorkspaceStateMutation { state in
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
             try state.updateStaff(id: id) { staff in
                 staff.removeRequestedDay(on: date)
             }
@@ -1756,23 +1390,20 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     func updateDailyConstraintCount(weekday: Weekday, role: Role, count: Int) throws {
-        var updatedState = workspaceState
-
-        if let existingIndex = updatedState.settings.dailyConstraints.firstIndex(where: { $0.weekday == weekday }) {
-            updateShiftConstraint(
-                in: &updatedState.settings.dailyConstraints[existingIndex],
-                role: role,
-                count: count
-            )
-        } else {
-            var dailyConstraint = DailyConstraint(weekday: weekday, shiftConstraints: [])
-            updateShiftConstraint(in: &dailyConstraint, role: role, count: count)
-            updatedState.settings.dailyConstraints.append(dailyConstraint)
-            updatedState.settings.dailyConstraints.sort(by: { $0.weekday.rawValue < $1.weekday.rawValue })
+        try persistWorkspaceStateMutation(markManualScheduleStale: true) { state in
+            if let existingIndex = state.settings.dailyConstraints.firstIndex(where: { $0.weekday == weekday }) {
+                updateShiftConstraint(
+                    in: &state.settings.dailyConstraints[existingIndex],
+                    role: role,
+                    count: count
+                )
+            } else {
+                var dailyConstraint = DailyConstraint(weekday: weekday, shiftConstraints: [])
+                updateShiftConstraint(in: &dailyConstraint, role: role, count: count)
+                state.settings.dailyConstraints.append(dailyConstraint)
+                state.settings.dailyConstraints.sort(by: { $0.weekday.rawValue < $1.weekday.rawValue })
+            }
         }
-
-        try coordinator.saveWorkspaceState(updatedState)
-        syncFromCoordinator()
     }
 
     func assignStaff(
@@ -1848,7 +1479,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             )
         }
 
-        try persistManualScheduleMutation { state in
+        try persistManualScheduleMutation(clearStaleManualScheduleWarning: true) { state in
             try state.replaceActiveScheduleDay(regeneratedDay)
         }
     }
@@ -1867,7 +1498,7 @@ final class StaffSchedulerAppModel: ObservableObject {
             throw WorkspaceStateEditError.scheduleWeekNotFound(weekIndex: weekIndex)
         }
 
-        try persistManualScheduleMutation { state in
+        try persistManualScheduleMutation(clearStaleManualScheduleWarning: true) { state in
             try state.replaceActiveScheduleDays(regeneratedWeek)
         }
     }
@@ -1883,8 +1514,23 @@ final class StaffSchedulerAppModel: ObservableObject {
             staffPool: workspaceState.staff
         )
 
-        try persistManualScheduleMutation { state in
+        try persistManualScheduleMutation(clearStaleManualScheduleWarning: true) { state in
             state.applyManualSchedule(regeneratedSchedule)
+        }
+    }
+
+    func regenerateStaleManualSchedule() throws {
+        let generatedSchedule = scheduleGenerator.generateScheduleBlock(
+            startingAt: workspaceState.settings.generationStartDate,
+            weekCount: workspaceState.settings.generationWeekCount,
+            dailyConstraints: workspaceState.settings.dailyConstraints,
+            staffPool: workspaceState.staff
+        )
+        let savedAt = Date()
+
+        try persistWorkspaceStateMutation { state in
+            state.manualSchedule = nil
+            state.applyGeneratedSchedule(generatedSchedule, savedAt: savedAt)
         }
     }
 
@@ -1938,6 +1584,7 @@ final class StaffSchedulerAppModel: ObservableObject {
     private func syncFromCoordinator() {
         workspaceState = coordinator.workspaceState
         reconcileFocusedScheduleDayID()
+        reconcileStaleManualScheduleWarning()
     }
 
     private func activeScheduleDayID(on date: Date) -> String? {
@@ -1961,11 +1608,15 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     private func persistWorkspaceStateMutation(
+        markManualScheduleStale: Bool = false,
         mutate: (inout WorkspaceState) throws -> Void
     ) throws {
-        var updatedState = workspaceState
-        try mutate(&updatedState)
-        try coordinator.saveWorkspaceState(updatedState)
+        let effect = try mutationController.prepareWorkspaceStateMutation(
+            from: workspaceState,
+            markManualScheduleStale: markManualScheduleStale,
+            mutate: mutate
+        )
+        try coordinator.saveWorkspaceState(effect.updatedState)
         syncFromCoordinator()
     }
 
@@ -1991,19 +1642,28 @@ final class StaffSchedulerAppModel: ObservableObject {
     }
 
     private func persistManualScheduleMutation(
+        clearStaleManualScheduleWarning: Bool = false,
         mutate: (inout WorkspaceState) throws -> Void
     ) throws {
-        var updatedState = workspaceState
-        try mutate(&updatedState)
-
-        guard let manualSchedule = updatedState.manualSchedule else {
+        guard let effect = try mutationController.prepareManualScheduleMutation(
+            from: workspaceState,
+            clearStaleManualScheduleWarning: clearStaleManualScheduleWarning,
+            mutate: mutate
+        ) else {
             return
         }
 
         try coordinator.saveManualSchedule(
-            manualSchedule.schedule,
-            savedAt: manualSchedule.savedAt
+            effect.manualSchedule.schedule,
+            savedAt: effect.manualSchedule.savedAt
         )
         syncFromCoordinator()
+    }
+
+    private func reconcileStaleManualScheduleWarning() {
+        hasStaleManualScheduleWarning = mutationController.reconciledStaleManualScheduleWarning(
+            currentValue: hasStaleManualScheduleWarning,
+            workspaceState: workspaceState
+        )
     }
 }

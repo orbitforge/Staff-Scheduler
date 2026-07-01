@@ -45,6 +45,37 @@ struct StaffSchedulerAppModelTests {
     }
 
     @Test
+    func hydrateRestoresPersistedStaleManualScheduleWarning() throws {
+        let manualSchedule = SavedSchedule(
+            schedule: makeSchedule(startISO: "2026-04-08"),
+            savedAt: SchedulingTestFixtures.date("2026-04-09")
+        )
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-12"),
+                generationWeekCount: 2,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            manualSchedule: manualSchedule,
+            isManualScheduleStale: true
+        )
+        let repository = InMemoryAppRepository(initialState: state)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: repository)
+        )
+
+        #expect(model.hasStaleManualScheduleWarning == false)
+
+        try model.hydrate()
+
+        #expect(model.workspaceState.isManualScheduleStale == true)
+        #expect(model.hasStaleManualScheduleWarning == true)
+    }
+
+    @Test
     func hydratePublishesMalformedWorkspacePayloadErrorAndLeavesModelUnhydrated() throws {
         let initialState = WorkspaceState(
             staff: [
@@ -493,6 +524,237 @@ struct StaffSchedulerAppModelTests {
     }
 
     @Test
+    func materialSettingsEditMarksManualScheduleStaleAndPreservesManualSchedule() throws {
+        let generatedSchedule = SavedSchedule(
+            schedule: makeSchedule(startISO: "2026-04-01"),
+            savedAt: SchedulingTestFixtures.date("2026-04-02")
+        )
+        let manualSchedule = SavedSchedule(
+            schedule: makeSchedule(startISO: "2026-04-08"),
+            savedAt: SchedulingTestFixtures.date("2026-04-09")
+        )
+        let initialState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-06"),
+                generationWeekCount: 1,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            generatedSchedule: generatedSchedule,
+            manualSchedule: manualSchedule
+        )
+        let repository = InMemoryAppRepository(initialState: initialState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
+        )
+
+        #expect(model.hasStaleManualScheduleWarning == false)
+
+        try model.updateGenerationWeekCount(2)
+
+        #expect(model.hasStaleManualScheduleWarning == true)
+        #expect(model.activeScheduleSource == .manual)
+        #expect(model.workspaceState.activeSchedule == manualSchedule)
+        #expect(model.workspaceState.generatedSchedule == generatedSchedule)
+        #expect(model.workspaceState.manualSchedule == manualSchedule)
+        #expect(model.workspaceState.isManualScheduleStale == true)
+        #expect(model.workspaceState.settings.generationWeekCount == 2)
+        #expect(repository.state.isManualScheduleStale == true)
+    }
+
+    @Test
+    func regenerateOrClearResolvesStaleManualScheduleWarning() throws {
+        let staleState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "rn-2", name: "RN 2", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "pct-1", name: "PCT 1", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-06"),
+                generationWeekCount: 1,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            manualSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-04-08"),
+                savedAt: SchedulingTestFixtures.date("2026-04-09")
+            )
+        )
+        let regenerateRepository = InMemoryAppRepository(initialState: staleState)
+        let regenerateModel = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: regenerateRepository,
+                workspaceState: staleState
+            )
+        )
+
+        try regenerateModel.updateGenerationWeekCount(2)
+        #expect(regenerateModel.hasStaleManualScheduleWarning == true)
+
+        try regenerateModel.regenerateSchedule()
+
+        #expect(regenerateModel.hasStaleManualScheduleWarning == false)
+        #expect(regenerateModel.activeScheduleSource == .manual)
+        #expect(regenerateModel.workspaceState.isManualScheduleStale == false)
+        #expect(regenerateRepository.state.isManualScheduleStale == false)
+
+        let clearRepository = InMemoryAppRepository(initialState: staleState)
+        let clearModel = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: clearRepository,
+                workspaceState: staleState
+            )
+        )
+
+        try clearModel.updateDailyConstraintCount(weekday: .monday, role: .rn, count: 0)
+        #expect(clearModel.hasStaleManualScheduleWarning == true)
+
+        try clearModel.clearSchedules()
+
+        #expect(clearModel.hasStaleManualScheduleWarning == false)
+        #expect(clearModel.hasSchedule == false)
+        #expect(clearModel.workspaceState.isManualScheduleStale == false)
+        #expect(clearRepository.state.isManualScheduleStale == false)
+    }
+
+    @Test
+    func staleWarningRegenerateReplacesManualOverrideWithFreshGeneratedSchedule() throws {
+        let initialState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "rn-2", name: "RN 2", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "pct-1", name: "PCT 1", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-06"),
+                generationWeekCount: 1,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            generatedSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-04-01"),
+                savedAt: SchedulingTestFixtures.date("2026-04-02")
+            ),
+            manualSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-04-08"),
+                savedAt: SchedulingTestFixtures.date("2026-04-03")
+            )
+        )
+        let repository = InMemoryAppRepository(initialState: initialState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
+        )
+
+        try model.updateGenerationWeekCount(2)
+        #expect(model.hasStaleManualScheduleWarning == true)
+        #expect(model.activeScheduleSource == .manual)
+
+        try model.regenerateStaleManualSchedule()
+
+        let generatedSchedule = try #require(model.workspaceState.generatedSchedule)
+
+        #expect(model.hasStaleManualScheduleWarning == false)
+        #expect(model.activeScheduleSource == .generated)
+        #expect(model.workspaceState.manualSchedule == nil)
+        #expect(model.workspaceState.isManualScheduleStale == false)
+        #expect(DateMath.formatISODate(generatedSchedule.schedule.startDate) == "2026-04-06")
+        #expect(generatedSchedule.schedule.weeks == 2)
+        #expect(repository.state.manualSchedule == nil)
+        #expect(repository.state.isManualScheduleStale == false)
+    }
+
+    @Test
+    func workspaceMutationControllerMarksManualScheduleStaleOnlyForMaterialInputs() throws {
+        let manualSchedule = SavedSchedule(
+            schedule: makeSchedule(startISO: "2026-04-08"),
+            savedAt: SchedulingTestFixtures.date("2026-04-09")
+        )
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-06"),
+                generationWeekCount: 1,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            manualSchedule: manualSchedule
+        )
+        let controller = WorkspaceMutationController()
+
+        let materialEffect = try controller.prepareWorkspaceStateMutation(
+            from: currentState,
+            markManualScheduleStale: true
+        ) { state in
+            state.settings.generationWeekCount = 2
+        }
+        let nonMaterialEffect = try controller.prepareWorkspaceStateMutation(
+            from: currentState,
+            markManualScheduleStale: false
+        ) { state in
+            try state.updateStaff(id: "rn-1") { staff in
+                staff.name = "RN Updated"
+            }
+        }
+
+        #expect(materialEffect.shouldMarkManualScheduleStale == true)
+        #expect(materialEffect.updatedState.manualSchedule == manualSchedule)
+        #expect(materialEffect.updatedState.settings.generationWeekCount == 2)
+        #expect(nonMaterialEffect.shouldMarkManualScheduleStale == false)
+        #expect(nonMaterialEffect.updatedState.manualSchedule == manualSchedule)
+        #expect(nonMaterialEffect.updatedState.staff[0].name == "RN Updated")
+    }
+
+    @Test
+    func workspaceMutationControllerPreparesManualMutationClearBehavior() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn)
+            ],
+            manualSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-04-08"),
+                savedAt: SchedulingTestFixtures.date("2026-04-09")
+            )
+        )
+        let controller = WorkspaceMutationController()
+
+        let effect = try #require(
+            controller.prepareManualScheduleMutation(
+                from: currentState,
+                clearStaleManualScheduleWarning: true
+            ) { state in
+                state.applyManualSchedule(
+                    makeSchedule(startISO: "2026-04-15"),
+                    savedAt: SchedulingTestFixtures.date("2026-04-16")
+                )
+            }
+        )
+
+        #expect(effect.shouldClearStaleManualScheduleWarning == true)
+        #expect(DateMath.formatISODate(effect.manualSchedule.schedule.startDate) == "2026-04-15")
+        #expect(effect.manualSchedule.savedAt == SchedulingTestFixtures.date("2026-04-16"))
+    }
+
+    @Test
+    func workspaceMutationControllerClearsStaleWarningWhenManualScheduleDisappears() {
+        let controller = WorkspaceMutationController()
+        let workspaceWithoutManualSchedule = WorkspaceState(
+            generatedSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-04-01"),
+                savedAt: SchedulingTestFixtures.date("2026-04-02")
+            )
+        )
+
+        let reconciled = controller.reconciledStaleManualScheduleWarning(
+            currentValue: true,
+            workspaceState: workspaceWithoutManualSchedule
+        )
+
+        #expect(reconciled == false)
+    }
+
+    @Test
     func workspaceEditingPreservesManualSchedulePrecedence() throws {
         let generatedSchedule = SavedSchedule(
             schedule: makeSchedule(startISO: "2026-04-01"),
@@ -523,6 +785,7 @@ struct StaffSchedulerAppModelTests {
         try model.updateDailyConstraintCount(weekday: .sunday, role: .rn, count: 2)
 
         #expect(model.activeScheduleSource == .manual)
+        #expect(model.hasStaleManualScheduleWarning == true)
         #expect(model.workspaceState.activeSchedule == manualSchedule)
         #expect(model.workspaceState.generatedSchedule == generatedSchedule)
         #expect(model.workspaceState.manualSchedule == manualSchedule)
@@ -1420,6 +1683,8 @@ struct StaffSchedulerAppModelTests {
 
         let summary = model.activeScheduleSummary
 
+        #expect(summary?.startDateISO == "2026-04-01")
+        #expect(summary?.endDateISO == "2026-04-02")
         #expect(summary?.totalDays == 2)
         #expect(summary?.closedDays == 1)
         #expect(summary?.assignmentCount == 2)
