@@ -24,8 +24,26 @@ enum WorkspaceMutationError: LocalizedError, Equatable, Sendable {
     }
 }
 
+struct WorkspaceImportSummary: Equatable, Sendable {
+    let staffCount: Int
+    let generationWeekCount: Int
+    let hasGeneratedSchedule: Bool
+    let hasManualSchedule: Bool
+}
+
 struct WorkspaceImportCandidate: Equatable, Sendable {
     fileprivate let workspaceState: WorkspaceState
+    let summary: WorkspaceImportSummary
+
+    fileprivate init(workspaceState: WorkspaceState) {
+        self.workspaceState = workspaceState
+        summary = WorkspaceImportSummary(
+            staffCount: workspaceState.staff.count,
+            generationWeekCount: workspaceState.settings.generationWeekCount,
+            hasGeneratedSchedule: workspaceState.generatedSchedule != nil,
+            hasManualSchedule: workspaceState.manualSchedule != nil
+        )
+    }
 }
 
 enum ActiveScheduleDayState: String, Equatable, Sendable {

@@ -280,6 +280,54 @@ struct StaffSchedulerAppModelTests {
     }
 
     @Test
+    func preparedWorkspaceImportProducesValueOnlySummaryWithoutMutating() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let importedState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-imported", name: "RN Imported", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "pct-imported", name: "PCT Imported", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-05-12"),
+                generationWeekCount: 3,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            generatedSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-05-12", weeks: 3, days: []),
+                savedAt: SchedulingTestFixtures.date("2026-05-12")
+            ),
+            manualSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-05-12", weeks: 3, days: []),
+                savedAt: SchedulingTestFixtures.date("2026-05-13")
+            )
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+        try model.hydrate()
+
+        let candidate = try model.prepareWorkspaceImport(
+            from: JSONEncoder().encode(importedState)
+        )
+
+        #expect(candidate.summary.staffCount == 2)
+        #expect(candidate.summary.generationWeekCount == 3)
+        #expect(candidate.summary.hasGeneratedSchedule)
+        #expect(candidate.summary.hasManualSchedule)
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+    }
+
+    @Test
     func prepareWorkspaceImportMalformedPayloadPreservesHydratedWorkspace() throws {
         let currentState = WorkspaceState(
             staff: [

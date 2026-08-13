@@ -133,11 +133,30 @@ struct WorkspaceImportFileAction {
 }
 
 struct WorkspaceImportConfirmation: Identifiable {
-    let candidate: WorkspaceImportCandidate
+    fileprivate let candidate: WorkspaceImportCandidate
+    let summary: WorkspaceImportSummary
+
+    init(candidate: WorkspaceImportCandidate) {
+        self.candidate = candidate
+        summary = candidate.summary
+    }
 
     var id: String { "workspace-import-replacement" }
     let title = "Replace Current Workspace?"
-    let detail = "The selected file is valid. Replacing the workspace will overwrite the current staff, settings, and saved schedules."
+
+    var detail: String {
+        Self.detail(for: summary)
+    }
+
+    static func detail(for summary: WorkspaceImportSummary) -> String {
+        let staffDescription = summary.staffCount == 1
+            ? "1 staff member"
+            : "\(summary.staffCount) staff members"
+        let generatedScheduleDescription = summary.hasGeneratedSchedule ? "present" : "not present"
+        let manualScheduleDescription = summary.hasManualSchedule ? "present" : "not present"
+
+        return "The selected file is valid and contains \(staffDescription), a \(summary.generationWeekCount)-week generation horizon, generated schedule: \(generatedScheduleDescription), and manual schedule: \(manualScheduleDescription). Replacing the workspace will overwrite the current staff, settings, and saved schedules."
+    }
 }
 
 enum WorkspaceImportConfirmationDecision: Equatable, Sendable {

@@ -186,6 +186,36 @@ struct RootWorkspaceViewTests {
     }
 
     @Test
+    func workspaceImportConfirmationDetailUsesOnlyTheValueSummary() {
+        let summary = WorkspaceImportSummary(
+            staffCount: 1,
+            generationWeekCount: 3,
+            hasGeneratedSchedule: false,
+            hasManualSchedule: true
+        )
+
+        let detail = WorkspaceImportConfirmation.detail(for: summary)
+
+        #expect(detail.contains("1 staff member"))
+        #expect(detail.contains("1 staff members") == false)
+        #expect(detail.contains("3-week generation horizon"))
+        #expect(detail.contains("generated schedule: not present"))
+        #expect(detail.contains("manual schedule: present"))
+        #expect(detail.contains("overwrite the current staff"))
+
+        let pluralDetail = WorkspaceImportConfirmation.detail(
+            for: WorkspaceImportSummary(
+                staffCount: 2,
+                generationWeekCount: 1,
+                hasGeneratedSchedule: true,
+                hasManualSchedule: false
+            )
+        )
+
+        #expect(pluralDetail.contains("2 staff members"))
+    }
+
+    @Test
     func workspaceImportConfirmationCancellationDoesNotCommit() {
         var commitCount = 0
 
