@@ -5,15 +5,16 @@
 The 2026-08-13 reconciliation records these durable repository facts:
 
 - Recovery checkpoint: `58644a2`.
-- Last validated runtime implementation baseline: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
-- `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline covered by the receipt.
-- Future workers must inspect the actual branch tip, HEAD, and worktree status before starting Redo 018; the planning checkpoint and runtime baseline are distinct concepts.
+- Last pre-Redo-018 validated runtime baseline: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
+- Continuity/planning checkpoint: `ea20f81`, the documentation-only reconciliation checkpoint.
+- `redo/018-workspace-import-flow-boundary` is based on `ea20f81`.
+- Future workers must inspect the actual branch tip, HEAD, and worktree status; the planning checkpoint and runtime baseline are distinct concepts.
 
 Historical context: the July 22 reconciliation recorded 279 tests and an intentionally dirty worktree. Those facts describe that earlier checkpoint and are not the current baseline.
 
 ## Active Slice: Redo 018 - Workspace Import Flow Boundary Extraction
 
-Status: recommended and planned; Redo 016 is complete, and Redo 017 is a documentation-only reconciliation.
+Status: Redo 018 implementation was completed and validated on 2026-08-13. The implementation branch is based on continuity checkpoint `ea20f81`. Once checkpointed, the Redo 018 commit containing this implementation becomes the latest validated runtime baseline. The eventual commit SHA is intentionally not recorded here.
 
 Recommended execution model: `gpt-5.6-sol` with `high` reasoning.
 
@@ -52,8 +53,15 @@ xcodebuild test -quiet -project "Staff Scheduler.xcodeproj" -scheme "Staff Sched
 
 Also run `git diff --check` and confirm that only the listed slice files changed before handoff.
 
+## Redo 018 Completion Handoff
+
+- Extracted the workspace import presentation, file-selection, confirmation, and confirmation-action boundary into `Staff Scheduler/UI/WorkspaceImportFlow.swift` without changing import behavior or user-facing copy.
+- Focused `RootWorkspaceViewTests` validation passed 18 tests with 0 failures and 0 skips.
+- Full macOS Xcode validation passed 281 tests with 0 failures and 0 skips.
+- Final `git diff --check` and allowed-file scope checks are required before checkpointing.
+
 ## Handoff Report
 
 - Report the extracted import boundary and focused test evidence.
 - List files changed and validation results.
-- Preserve the current native app as the regression oracle; do not stage or commit without explicit authorization.
+- Preserve the current native app as the regression oracle. Future workers must inspect actual HEAD and current worktree state rather than relying on a pre-commit SHA.
