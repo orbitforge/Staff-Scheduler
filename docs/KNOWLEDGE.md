@@ -21,6 +21,8 @@
 - Existing scheduling services include eligibility, availability, scoring, generation, running stats, coverage validation, fairness stats, RN weekly distribution validation, and PCT fairness debug summaries.
 - Historical Redo 016 is complete in commit `a9f0330`: `WorkspaceImportCandidate` exposes only the value-only `WorkspaceImportSummary` to UI code, covering staff count, generation horizon, and generated/manual schedule presence. That historical checkpoint carries the 281-test macOS validation receipt.
 - Slice 018 is complete in validated runtime checkpoint `71503d51f19e1353228299e282467e95663e0faa`: the workspace import file-action and confirmation boundary was extracted without changing import behavior or user-facing copy. Focused validation passed 18 tests, full macOS validation passed 281 tests, and implementation `git diff --check` passed.
+- Slice 019 is complete in validated runtime checkpoint `ba5b2c828f3590f1feba66bb640e558f2221429b`: Generate Schedule received Command-G keyboard access in `RootWorkspaceView.swift`; the existing generation action path was preserved. The change was 1 insertion and 0 deletions, with no test changes. Focused validation passed 18 tests, full macOS validation passed 281 tests, and implementation `git diff --check` passed.
+- Clear Schedules currently has no explicit destructive confirmation boundary and directly performs the clear operation. Slice 019 therefore withheld a Clear Schedules keyboard shortcut; Slice 020 is the planned confirmation-boundary follow-up.
 
 ## Repository And Planning Checkpoints
 
@@ -28,7 +30,9 @@
 - Historical Redo 016 runtime checkpoint: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
 - Historical Redo 017 continuity checkpoint: `ea20f81`, the documentation-only reconciliation based on `a9f0330`.
 - Slice 018 validated runtime checkpoint: `71503d51f19e1353228299e282467e95663e0faa`, implemented on historical branch `redo/018-workspace-import-flow-boundary`.
-- Beginning with the next implementation work, use `Slice 019` naming rather than extending the historical `Redo` prefix; future implementation branches should normally use `slice/...` naming.
+- Slice 019 validated runtime checkpoint: `ba5b2c828f3590f1feba66bb640e558f2221429b`, implemented on branch `slice/019-primary-action-keyboard-access`; parent closeout checkpoint `344f364a100eee5119f695d116aa199e26459dfa`.
+- Slice 020 is the next planned implementation target: Clear Schedules Destructive Confirmation. It has no implementation checkpoint yet.
+- Preserve Redo 016, Redo 017, and Redo 018 as historical names. Current and future work uses plain `Slice` naming and normally uses `slice/...` implementation branches.
 - Branch tip, HEAD, and worktree status are point-in-time repository facts; future workers must inspect them before acting rather than treating the runtime baseline as the planning checkpoint.
 
 ## Scheduling Policy Facts

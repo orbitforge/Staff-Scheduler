@@ -1,41 +1,45 @@
 # Next Slice
 
-## Slice 018 Closeout And Slice 019 Planning Checkpoint
+## Slice 019 Closeout And Slice 020 Planning Checkpoint
 
 The 2026-08-13 documentation closeout records these durable repository facts:
 
-- Recovery checkpoint: `58644a2`.
-- Historical Redo 016 validated runtime checkpoint: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
-- Historical Redo 017 continuity checkpoint: `ea20f81`, the documentation-only continuity reconciliation.
-- Slice 018 validated runtime checkpoint: `71503d51f19e1353228299e282467e95663e0faa`.
-- Historical Slice 018 implementation branch: `redo/018-workspace-import-flow-boundary`.
-- Slice 018 focused validation: 18 passed, 0 failed, 0 skipped.
-- Slice 018 full macOS validation: 281 passed, 0 failed, 0 skipped.
-- Slice 018 implementation `git diff --check`: PASS.
+- Slice 019 implementation checkpoint: `ba5b2c828f3590f1feba66bb640e558f2221429b`.
+- Parent closeout checkpoint: `344f364a100eee5119f695d116aa199e26459dfa`.
+- Slice 019 implementation branch: `slice/019-primary-action-keyboard-access`.
+- Production scope: `Staff Scheduler/UI/RootWorkspaceView.swift`.
+- Generate Schedule received native macOS Command-G keyboard access through `.keyboardShortcut("g", modifiers: [.command])`.
+- The existing generation action path remained unchanged: `runAction { try model.generateSchedule() }`.
+- The exact implementation delta was 1 insertion and 0 deletions.
+- Tests changed: none.
+- Focused validation: 18 passed, 0 failed, 0 skipped.
+- Full macOS validation: 281 passed, 0 failed, 0 skipped.
+- Implementation `git diff --check`: PASS.
+- Remote verification found the exact Slice 019 SHA on GitHub, exactly one commit ahead of `344f364a100eee5119f695d116aa199e26459dfa`, with exactly one changed file and exactly one insertion.
 
-Historical naming is preserved: Redo 016, Redo 017, and Redo 018 remain the names of those completed historical tracks. Beginning with the next implementation work, use `Slice 019` naming rather than extending the historical `Redo` prefix; future implementation branches should normally use `slice/...` naming.
+Clear Schedules was inspected during Slice 019. It currently has no explicit destructive confirmation boundary and directly performs the clear operation. Because that safety boundary does not exist yet, no Clear Schedules keyboard shortcut was added.
 
-Historical context: the July 22 reconciliation recorded 279 tests and an intentionally dirty worktree. Those facts describe that earlier checkpoint and are not the Slice 018 baseline.
+Historical naming is preserved: Redo 016, Redo 017, and Redo 018 remain the names of those completed historical tracks. Continue plain `Slice` naming and `slice/...` branch naming for current and future work.
 
-## Active Implementation Target: Slice 019 - Primary Schedule Action Keyboard Access
+## Active Implementation Target: Slice 020 - Clear Schedules Destructive Confirmation
 
-No Slice 019 implementation checkpoint exists yet. Keep Slice 019 deliberately small.
+Slice 020 is planned and not implemented. Do not invent or record a Slice 020 checkpoint SHA until its real implementation checkpoint exists.
 
-### Intended behavior
+### Contract
 
-- Add appropriate keyboard access for Generate Schedule.
-- Inspect the existing Clear Schedules destructive flow before assigning any keyboard shortcut.
-- Add keyboard access for Clear Schedules only if the current confirmation and safety behavior makes that safe without broadening the slice.
-- Preserve all existing generation, clear, enable/disable, confirmation, persistence, and scheduling behavior.
-
-### Scope boundaries
-
-- Do not include Import Workspace or Export Workspace keyboard work.
-- Do not include broad accessibility cleanup.
+- Add an explicit destructive confirmation boundary before Clear Schedules performs the existing clear operation.
+- Cancellation must leave schedules unchanged.
+- Confirmation must invoke the existing clear operation exactly once.
+- Preserve current Clear Schedules enable/disable behavior.
+- Preserve the existing clear operation after confirmation.
+- Preserve current scheduling and persistence semantics.
+- Do not add a Clear Schedules keyboard shortcut in Slice 020.
+- Do not add import/export shortcuts.
+- Do not perform broad accessibility cleanup.
 - Do not refactor `RootWorkspaceView` merely because it is large.
-- Slice 019 implementation should contain code and directly necessary tests only.
-- Handle documentation closeout separately after the Slice 019 implementation checkpoint exists.
+- Implementation should contain code and directly necessary tests only.
+- Handle Slice 020 documentation closeout separately after the real implementation checkpoint exists.
 
 ### Implementation handoff
 
-Inspect the existing Generate Schedule and Clear Schedules controls, their directly related tests, and the destructive confirmation path before editing. Validate the focused behavior and the full macOS suite, then run `git diff --check` and confirm the implementation path scope before checkpointing. Record the real Slice 019 checkpoint SHA only during its later documentation closeout.
+Inspect the existing Clear Schedules control, its directly related tests, and the current clear operation before editing. Add the narrowest testable confirmation boundary, verify cancellation and exactly-once confirmation behavior, preserve enable/disable and scheduling/persistence semantics, run the focused and full macOS validation required for the implementation, then run `git diff --check` and confirm implementation path scope before checkpointing.
