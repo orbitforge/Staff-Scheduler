@@ -25,8 +25,11 @@
 
 ## Current Baseline Evidence
 
-- The July 22 cumulative repair audit passed 279 tests with zero failures or skips using the command recorded in `AGENTS.md`.
-- `xcodebuild test` also passed after narrowing app/test target settings to macOS.
-- The first sandboxed build attempt failed from environment sandboxing, not Swift diagnostics.
+- The last validated runtime implementation baseline is `a9f0330`, the completed Redo 016 commit based on recovery checkpoint `58644a2`.
+- Its validation receipt records 281 passing macOS tests. Redo 017 is based on `a9f0330` and changes documentation only, so it does not add runtime evidence or replace that baseline.
+- Once committed, Redo 017 provides the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline covered by the 281-test receipt.
+- Historical July 22 evidence recorded 279 tests with zero failures or skips using the command in `AGENTS.md`.
+- Historical `xcodebuild test` validation also passed after narrowing app/test target settings to macOS.
+- The first historical sandboxed build attempt failed from environment sandboxing, not Swift diagnostics.
 - The successful build emitted pre-existing actor-isolation warnings but no compiler errors.
-- Conflict-marker search passed with no `<<<<<<<`, `=======`, or `>>>>>>>` markers.
+- Historical conflict-marker search passed with no `<<<<<<<`, `=======`, or `>>>>>>>` markers.

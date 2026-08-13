@@ -19,6 +19,14 @@
 - Workspace import is two-phase: the app model prepares an opaque validated candidate without mutation, and commits it only after explicit root-UI replacement confirmation.
 - Workspace file actions have injectable read/destination/write seams. Picker/save cancellation is silent, export cancellation occurs before encoding, and workspace export failures use one presentation path.
 - Existing scheduling services include eligibility, availability, scoring, generation, running stats, coverage validation, fairness stats, RN weekly distribution validation, and PCT fairness debug summaries.
+- Redo 016 is complete in commit `a9f0330`: `WorkspaceImportCandidate` exposes only the value-only `WorkspaceImportSummary` to UI code, covering staff count, generation horizon, and generated/manual schedule presence. That commit is the last validated runtime implementation baseline and is covered by the 281-test macOS validation receipt.
+
+## Repository And Planning Checkpoints
+
+- Recovery checkpoint: `58644a2`.
+- Last validated runtime implementation baseline: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
+- `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline covered by the receipt.
+- Branch tip, HEAD, and worktree status are point-in-time repository facts; future workers must inspect them before acting rather than treating the runtime baseline as the planning checkpoint.
 
 ## Scheduling Policy Facts
 
@@ -34,5 +42,5 @@
 - New redo work should introduce explicit boundaries: schedule engine, workspace repository/store, app state, schedule editing service, projection service, export formatting, and focused SwiftUI views.
 - Do not bump persistence schema without migration tests and a documented migration policy.
 - Keep workspace file decoding, staged import preparation/commit, confirmation, and root file-panel behavior behind explicit testable boundaries.
-- The final reconciliation audit passed the full 279-test macOS suite, diff whitespace validation, project plist lint, and conflict-marker search. The next unimplemented feature is the safe candidate summary in the import confirmation.
-- The current worktree is intentionally dirty across prior slices. Historical migration/checkpoint commits are broad; future work must preserve one bounded concern and no unrelated paths per slice.
+- Historical July 22 reconciliation evidence recorded a 279-test macOS suite with zero failures or skips, plus diff whitespace validation, project plist lint, and conflict-marker search.
+- Historical July 22 worktree state was intentionally dirty across prior slices. That state is not the current baseline; future work must preserve one bounded concern and no unrelated paths per slice.

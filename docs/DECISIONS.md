@@ -1,5 +1,7 @@
 # Decisions
 
+The dated entries below preserve decisions made at their historical checkpoints. The 2026-08-13 entries define durable runtime-baseline terminology and the forward recommendation.
+
 ## 2026-06-30: Full Redo, Staged In This Repo
 
 Decision: Rebuild the native app in stages inside this repository while retaining the current app as the reference implementation.
@@ -32,7 +34,7 @@ Rationale: The redo needs clearer boundaries before adding package-management an
 
 ## 2026-07-22: Final Reconciliation Keeps the Next Slice Narrow
 
-Decision: Treat the normalized persistence/import/export/recovery behavior as the current source truth, leave the next contract on the unimplemented validated-import summary, and do not rewrite runtime code during documentation reconciliation.
+Decision: At the July 22 checkpoint, treat the normalized persistence/import/export/recovery behavior as the current source truth, leave the next contract on the then-pending validated-import summary, and do not rewrite runtime code during documentation reconciliation.
 
 Rationale: The full suite is green, the repaired file workflows are test-backed, and a safe candidate summary is the smallest remaining usability improvement in this area.
 
@@ -41,3 +43,15 @@ Rationale: The full suite is green, the repaired file workflows are test-backed,
 Decision: Record the historical commit-stack audit honestly. Broad migration/checkpoint commits remain historical context; future slices must use bounded paths and must not stage unrelated files.
 
 Rationale: The existing migration commits predate the current slice discipline and contain intentionally broad repository moves. Rewriting history is outside this documentation-only slice.
+
+## 2026-08-13: Separate Runtime Baseline From Continuity Checkpoint
+
+Decision: Record recovery checkpoint `58644a2` separately from the last validated runtime implementation baseline, completed Redo 016 commit `a9f0330`, which carries the 281-test macOS validation receipt. `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline.
+
+Rationale: `58644a2` records the recovered repository state, while `a9f0330` records the completed runtime implementation and its validation evidence. Redo 017 keeps the runtime baseline and validation receipt unchanged while making the planning record durable across its eventual documentation commit.
+
+## 2026-08-13: Redo 018 Keeps Import Flow Decomposition Bounded
+
+Decision: Recommend Redo 018 as a focused extraction of the workspace import file-action and confirmation helpers from `RootWorkspaceView.swift` into a dedicated UI boundary, with focused tests and no user-facing behavior change.
+
+Rationale: `RootWorkspaceView` remains a large mixed-surface file, while the import summary now provides a stable value-only seam. A narrow extraction reduces co-location risk and preserves candidate opacity, hydration/recovery behavior, schema stability, and the current regression oracle.

@@ -1,71 +1,68 @@
 # Agent Next Steps
 
-Last reconciled: July 22, 2026 (Final Reconciliation Slice)
+Last reconciled: August 13, 2026 (Redo 017 Post-Recovery Continuity Reconciliation)
 
 ## Current Target
 
-The cumulative Slice 1-11 repair sequence and final reconciliation audit are complete and green. The next worker should begin with `docs/NEXT_SLICE.md`, which scopes the next genuinely unimplemented feature: a safe summary in the validated import confirmation.
+Redo 018 is the active planned implementation slice. Begin with `docs/NEXT_SLICE.md`, which scopes the bounded workspace import flow boundary extraction.
 
 ## Repo Reality Snapshot
 
-- Branch: `cleanup-checkpoint-2026-05-26`
-- Current app entry: `Staff_SchedulerApp` launches `RootWorkspaceView`.
-- Xcode project: `Staff Scheduler.xcodeproj/project.pbxproj` exists, is non-empty, passes `plutil -lint`, and lists the `Staff Scheduler` scheme.
-- Target shape: the app and test targets use file-system-synchronized groups rooted at `Staff Scheduler` and `Staff Scheduler/Staff SchedulerTests`.
-- Template leftovers checked in this reconciliation: no `ContentView.swift`, `Persistence.swift`, `.xcdatamodeld`, `Item.swift`, duplicate app entry, or Core Data leftovers were found.
-- Current implementation includes persisted `WorkspaceState` with schema metadata, staff, settings, generated schedule, manual schedule, and stale-manual-schedule warning state.
-- Current implementation includes app-model entry points for staff editing, settings editing, manual assignment mutation, clear, lock, unlock, reassign, swap, day regeneration, week regeneration, and full regeneration.
-- Current implementation includes `FairnessStatsCalculator`, `CoverageValidator`, `ActiveScheduleAnalyticsService`, active-schedule analytics projection in `StaffSchedulerAppModel`, and analytics UI in `RootWorkspaceView`.
-- Current implementation includes active-schedule CSV/human-readable export plus canonical schema-v1 workspace import/export data boundaries.
-- Current persistence includes schema version `1`, the `WorkspaceSchema.migratedToCurrent()` hook, malformed/unsupported error categories, and an explicit discard/reset recovery seam with focused tests.
-- `StaffSchedulerAppModel` blocks persistence mutation before hydration or while recovery is unresolved; `RootWorkspaceView` exposes retry/discard recovery and hydration-gated workspace JSON import/export actions.
-- Workspace decoding normalizes custom date failures as malformed while preserving unsupported schema errors; tests prove failed imports preserve existing state.
-- Import now prepares an opaque candidate without mutation and commits only after explicit confirmation. Picker cancellation is silent, and export cancellation/failure use deterministic injected action seams without competing alerts.
-- The July 22 cumulative run passed 279 tests with zero failures or skips; focused persistence/app-model/root-UI validation passed 126 tests.
-- The worktree remains intentionally dirty across several independent slices; do not treat it as one commit-ready change set.
-- The historical commit stack was audited. `a29a2d5`, `b9d2405`, and `96c392f` are reasonably focused historical changes; `5f306db` and `c4d9f54` are broad migration/checkpoint commits with mixed paths. Do not claim that every historical commit is a single bounded concern.
+- Recovery checkpoint: `58644a2`.
+- Last validated runtime implementation baseline: `a9f0330`, the completed Redo 016 commit covered by the 281-test macOS validation receipt.
+- `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline.
+- Inspect the actual branch tip, HEAD, and worktree status before each future slice; do not infer those point-in-time facts from this handoff.
+- Historical migration baseline `c4d9f54` predates the recovery checkpoint and is not the validated runtime baseline for this redo.
+- The current app entry is `Staff_SchedulerApp` launching `RootWorkspaceView`.
+- `Staff Scheduler.xcodeproj/project.pbxproj` exists, is non-empty, passes `plutil -lint`, and lists the `Staff Scheduler` scheme.
+- The app and test targets use file-system-synchronized groups rooted at `Staff Scheduler` and `Staff Scheduler/Staff SchedulerTests`.
+- Persisted `WorkspaceState` includes schema metadata, staff, settings, generated schedule, manual schedule, and stale-manual-schedule warning state.
+- App-model entry points cover staff/settings editing, manual assignment mutation, clear, lock, unlock, reassign, swap, day regeneration, week regeneration, and full regeneration.
+- `FairnessStatsCalculator`, `CoverageValidator`, and `ActiveScheduleAnalyticsService` provide the current analytics foundations and projections.
+- Persistence includes schema version `1`, the `WorkspaceSchema.migratedToCurrent()` hook, malformed/unsupported error categories, discard/reset recovery, hydration mutation gating, and canonical schema-v1 workspace import/export.
+- Import prepares an opaque candidate without mutation, exposes only `WorkspaceImportSummary` to the confirmation UI, and commits only after explicit confirmation. Picker and confirmation cancellation remain silent.
+- The completed Redo 016 validation recorded 281 passing macOS tests. Redo 017 does not rerun the executable suite because it changes documentation only.
+- Historical July 22 evidence recorded 279 tests with zero failures or skips and a deliberately dirty multi-slice worktree. That historical state must not be used as the current baseline.
+- Historical commit-stack review remains valid: `a29a2d5`, `b9d2405`, and `96c392f` were reasonably focused, while `5f306db` and `c4d9f54` were broad migration/checkpoint commits. Future slices must preserve bounded paths.
 
 ## Blockers
 
-- No Xcode project integrity blocker was found.
-- Build is green for the app target.
-- The repo has pre-existing dirty files. Do not treat the current worktree as a clean baseline.
-- No repair blocker remains for the Slice 1-11 workspace file workflows.
-- Final reconciliation validation passed: 279 tests, `git diff --check`, project plist lint, and conflict-marker search.
+- No current Xcode project integrity blocker is recorded.
+- No Redo 016 implementation or validation blocker remains.
+- No runtime, schema, scheduling, or persistence change is authorized in this documentation-only reconciliation.
+- Redo 017 is a documentation-only continuity reconciliation; its eventual commit records planning continuity without changing the validated runtime baseline.
 
 ## Allowed Work
 
-- Keep planning docs aligned with actual source and tests before changing behavior.
-- Keep using `docs/NEXT_SLICE.md` as the active implementation contract once docs truth is reconciled.
-- If executing the active slice, limit edits to the files listed in `docs/NEXT_SLICE.md`.
+- Keep planning docs aligned with actual source, tests, branch topology, and checkpoint evidence.
+- Use `docs/NEXT_SLICE.md` as the active implementation contract.
+- For Redo 018, limit edits to the files listed in that contract.
 - Preserve the current native Swift/SwiftUI app as the regression oracle.
 - Preserve architecture boundaries: Domain is pure models, Scheduling owns engine/rules/actions/analytics, AppCore owns orchestration/state, Persistence owns file-backed repository/schema, and UI stays behind the SwiftUI/app-model boundary.
 
 ## Forbidden Work
 
-- Do not implement new scheduler features during reconciliation work.
-- Do not silently rewrite code to match stale docs.
-- Do not silently rewrite docs to match broken code.
+- Do not implement scheduler, recovery, persistence, schema, or export behavior during Redo 017.
+- Do not silently rewrite code to match stale docs or docs to describe broken code.
 - Do not delete source files unless target inactivity is proven and reported.
 - Do not add external dependencies in redo foundation slices.
 - Do not change persistence schema without migration tests and a documented decision.
-- Do not commit unless explicitly instructed.
+- Require explicit authorization before staging, committing, or pushing any future slice.
 
 ## Validation Required
 
-Use this validation for code/project slices:
+For this Redo 017 documentation-only reconciliation:
+
+- Run `git diff --check`.
+- Confirm only the five allowed documentation paths changed.
+- Grep the allowed documentation paths for stale current-state phrases, including the old cleanup branch, intentional dirtiness, Redo 016 pending language, and the 279-test current baseline. Historical references are retained only when explicitly labeled historical.
+- Do not rerun the full Xcode suite.
+
+For a future Redo 018 code slice, use:
 
 ```sh
 xcodebuild test -quiet -project "Staff Scheduler.xcodeproj" -scheme "Staff Scheduler" -configuration Debug -destination "platform=macOS" -derivedDataPath /tmp/StaffSchedulerDerivedData10 CODE_SIGNING_ALLOWED=NO
 ```
-
-For repo-integrity checks, this build command passed during reconciliation:
-
-```sh
-xcodebuild -project "Staff Scheduler.xcodeproj" -scheme "Staff Scheduler" -configuration Debug -destination 'platform=macOS' -derivedDataPath /tmp/StaffSchedulerDerivedData10 CODE_SIGNING_ALLOWED=NO build
-```
-
-Sandboxed Xcode may emit CoreSimulator and DerivedData permission warnings. Retry outside the sandbox before classifying those warnings as project failures.
 
 ## Required Report Format
 
