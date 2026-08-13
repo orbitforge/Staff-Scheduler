@@ -44,14 +44,20 @@ Decision: Record the historical commit-stack audit honestly. Broad migration/che
 
 Rationale: The existing migration commits predate the current slice discipline and contain intentionally broad repository moves. Rewriting history is outside this documentation-only slice.
 
-## 2026-08-13: Separate Runtime Baseline From Continuity Checkpoint
+## 2026-08-13: Historical Separation Of Runtime Baseline And Continuity Checkpoint
 
-Decision: Record recovery checkpoint `58644a2` separately from the last validated runtime implementation baseline, completed Redo 016 commit `a9f0330`, which carries the 281-test macOS validation receipt. `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline.
+Decision: At the historical Redo 017 planning checkpoint, record recovery checkpoint `58644a2` separately from the then-last validated runtime implementation baseline, completed Redo 016 commit `a9f0330`, which carries the 281-test macOS validation receipt. Historical branch `redo/017-continuity-reconciliation` was based on `a9f0330`, changed documentation only, and produced continuity checkpoint `ea20f81`.
 
-Rationale: `58644a2` records the recovered repository state, while `a9f0330` records the completed runtime implementation and its validation evidence. Redo 017 keeps the runtime baseline and validation receipt unchanged while making the planning record durable across its eventual documentation commit.
+Rationale: `58644a2` records the recovered repository state, while `a9f0330` records the completed runtime implementation and its validation evidence at that earlier point in the redo. Redo 017 kept that runtime baseline unchanged while making planning continuity durable before Slice 018.
 
-## 2026-08-13: Redo 018 Keeps Import Flow Decomposition Bounded
+## 2026-08-13: Historical Redo 018 Import Flow Decomposition Decision
 
-Decision: Recommend Redo 018 as a focused extraction of the workspace import file-action and confirmation helpers from `RootWorkspaceView.swift` into a dedicated UI boundary, with focused tests and no user-facing behavior change.
+Decision: At the historical planning checkpoint, recommend Redo 018 as a focused extraction of the workspace import file-action and confirmation helpers from `RootWorkspaceView.swift` into a dedicated UI boundary, with focused tests and no user-facing behavior change.
 
 Rationale: `RootWorkspaceView` remains a large mixed-surface file, while the import summary now provides a stable value-only seam. A narrow extraction reduces co-location risk and preserves candidate opacity, hydration/recovery behavior, schema stability, and the current regression oracle.
+
+## 2026-08-13: Slice 018 Closeout And Slice Naming Transition
+
+Decision: Record Slice 018 as completed and validated at runtime checkpoint `71503d51f19e1353228299e282467e95663e0faa`, on historical implementation branch `redo/018-workspace-import-flow-boundary`. Its focused validation passed 18 tests, its full macOS validation passed 281 tests, and implementation `git diff --check` passed. Preserve Redo 016, Redo 017, and Redo 018 as historical names; beginning with the next implementation work, use `Slice 019` and normally use `slice/...` implementation branches. Set Slice 019 to Primary Schedule Action Keyboard Access, without recording an implementation SHA until that checkpoint exists.
+
+Rationale: The documentation closeout makes the real Slice 018 implementation and validation checkpoint durable, prevents historical Redo naming from leaking into future work, and keeps the next keyboard-access slice bounded to the existing Generate Schedule and Clear Schedules safety surfaces.

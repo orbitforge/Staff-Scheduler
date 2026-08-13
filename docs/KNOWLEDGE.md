@@ -19,13 +19,16 @@
 - Workspace import is two-phase: the app model prepares an opaque validated candidate without mutation, and commits it only after explicit root-UI replacement confirmation.
 - Workspace file actions have injectable read/destination/write seams. Picker/save cancellation is silent, export cancellation occurs before encoding, and workspace export failures use one presentation path.
 - Existing scheduling services include eligibility, availability, scoring, generation, running stats, coverage validation, fairness stats, RN weekly distribution validation, and PCT fairness debug summaries.
-- Redo 016 is complete in commit `a9f0330`: `WorkspaceImportCandidate` exposes only the value-only `WorkspaceImportSummary` to UI code, covering staff count, generation horizon, and generated/manual schedule presence. That commit is the last validated runtime implementation baseline and is covered by the 281-test macOS validation receipt.
+- Historical Redo 016 is complete in commit `a9f0330`: `WorkspaceImportCandidate` exposes only the value-only `WorkspaceImportSummary` to UI code, covering staff count, generation horizon, and generated/manual schedule presence. That historical checkpoint carries the 281-test macOS validation receipt.
+- Slice 018 is complete in validated runtime checkpoint `71503d51f19e1353228299e282467e95663e0faa`: the workspace import file-action and confirmation boundary was extracted without changing import behavior or user-facing copy. Focused validation passed 18 tests, full macOS validation passed 281 tests, and implementation `git diff --check` passed.
 
 ## Repository And Planning Checkpoints
 
 - Recovery checkpoint: `58644a2`.
-- Last validated runtime implementation baseline: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
-- `redo/017-continuity-reconciliation` is based on `a9f0330` and changes documentation only. Once Redo 017 is committed, its commit is the continuity/planning checkpoint for this reconciliation; `a9f0330` remains the last validated runtime implementation baseline covered by the receipt.
+- Historical Redo 016 runtime checkpoint: `a9f0330`, the completed Redo 016 commit with the 281-test macOS validation receipt.
+- Historical Redo 017 continuity checkpoint: `ea20f81`, the documentation-only reconciliation based on `a9f0330`.
+- Slice 018 validated runtime checkpoint: `71503d51f19e1353228299e282467e95663e0faa`, implemented on historical branch `redo/018-workspace-import-flow-boundary`.
+- Beginning with the next implementation work, use `Slice 019` naming rather than extending the historical `Redo` prefix; future implementation branches should normally use `slice/...` naming.
 - Branch tip, HEAD, and worktree status are point-in-time repository facts; future workers must inspect them before acting rather than treating the runtime baseline as the planning checkpoint.
 
 ## Scheduling Policy Facts
