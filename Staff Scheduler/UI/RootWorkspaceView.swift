@@ -474,6 +474,7 @@ struct RootWorkspaceView: View {
                     try model.generateSchedule()
                 }
             }
+            .keyboardShortcut("g", modifiers: [.command])
 
             Button("Regenerate Full Schedule") {
                 runAction {
