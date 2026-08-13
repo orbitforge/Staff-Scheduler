@@ -6,6 +6,7 @@ protocol AppRepository {
     func saveGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws
     func saveManualSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws
     func clearSchedules() throws
+    func clearWorkspaceState() throws
 }
 
 extension AppRepository {
@@ -15,6 +16,10 @@ extension AppRepository {
 
     func saveManualSchedule(_ schedule: ScheduleBlock) throws {
         try saveManualSchedule(schedule, savedAt: Date())
+    }
+
+    func clearWorkspaceState() throws {
+        // Repositories without persisted workspace storage can treat this as a no-op.
     }
 }
 
@@ -49,5 +54,17 @@ struct LocalAppRepository: AppRepository {
         var state = try loadWorkspaceState()
         state.clearSchedules()
         try saveWorkspaceState(state)
+    }
+
+    func clearWorkspaceState() throws {
+        try store.clear()
+    }
+
+    func importWorkspaceState(from data: Data) throws {
+        try store.importWorkspaceState(from: data)
+    }
+
+    func exportWorkspaceState() throws -> Data {
+        try store.exportWorkspaceState(try loadWorkspaceState())
     }
 }

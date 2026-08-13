@@ -51,6 +51,11 @@ struct ScheduleWorkspaceCoordinator {
         }
     }
 
+    mutating func discardPersistedWorkspaceAndResetState() throws {
+        try repository.clearWorkspaceState()
+        workspaceState = .empty
+    }
+
     mutating func saveWorkspaceState(_ state: WorkspaceState) throws {
         try repository.saveWorkspaceState(state)
         workspaceState = state

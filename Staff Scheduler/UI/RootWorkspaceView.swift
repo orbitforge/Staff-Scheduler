@@ -2,6 +2,283 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct WorkspaceHydrationRecoveryPresentation: Equatable, Sendable {
+    let title: String
+    let detail: String
+
+    init?(error: WorkspaceHydrationError?) {
+        guard let error else {
+            return nil
+        }
+
+        title = "Workspace Recovery Required"
+        switch error {
+        case .malformedPayload:
+            detail = "The saved workspace is malformed. Try loading it again or discard the saved workspace to start fresh."
+        case .unsupportedSchemaVersion(let version):
+            detail = "The saved workspace uses unsupported schema version " + String(version) + ". Try loading it again or discard the saved workspace to start fresh."
+        }
+    }
+}
+
+enum WorkspaceImportPresentationResult: Equatable, Sendable {
+    case imported
+    case malformedPayload
+    case unsupportedSchemaVersion(Int)
+}
+
+struct WorkspaceImportPresentation: Identifiable, Equatable, Sendable {
+    let result: WorkspaceImportPresentationResult
+
+    var id: String {
+        switch result {
+        case .imported:
+            return "imported"
+        case .malformedPayload:
+            return "malformed-payload"
+        case .unsupportedSchemaVersion(let version):
+            return "unsupported-schema-" + String(version)
+        }
+    }
+
+    var title: String {
+        switch result {
+        case .imported:
+            return "Workspace Imported"
+        case .malformedPayload, .unsupportedSchemaVersion:
+            return "Workspace Import Failed"
+        }
+    }
+
+    var detail: String {
+        switch result {
+        case .imported:
+            return "The validated workspace replaced the current workspace."
+        case .malformedPayload:
+            return "The selected workspace file is malformed. The current workspace was not changed."
+        case .unsupportedSchemaVersion(let version):
+            return "The selected workspace uses unsupported schema version " + String(version) + ". The current workspace was not changed."
+        }
+    }
+}
+
+enum WorkspaceImportActionState: Equatable, Sendable {
+    case available
+    case unavailable
+
+    init(isHydrated: Bool, hydrationError: WorkspaceHydrationError?) {
+        self = isHydrated && hydrationError == nil ? .available : .unavailable
+    }
+
+    var isEnabled: Bool {
+        self == .available
+    }
+}
+
+enum WorkspaceImportFileActionResult {
+    case cancelled
+    case prepared(WorkspaceImportCandidate)
+    case malformedPayload
+    case unsupportedSchemaVersion(Int)
+    case failed(String)
+}
+
+struct WorkspaceImportFileAction {
+    let readData: (URL) throws -> Data
+
+    func prepare(
+        selection: Result<[URL], Error>,
+        prepareCandidate: (Data) throws -> WorkspaceImportCandidate
+    ) -> WorkspaceImportFileActionResult {
+        switch selection {
+        case .failure(let error):
+            if Self.isUserCancellation(error) {
+                return .cancelled
+            }
+            return .failed(error.localizedDescription)
+        case .success(let urls):
+            guard let url = urls.first else {
+                return .cancelled
+            }
+
+            do {
+                return .prepared(try prepareCandidate(readData(url)))
+            } catch WorkspaceStateStoreLoadError.malformedPayload {
+                return .malformedPayload
+            } catch WorkspaceStateStoreLoadError.unsupportedSchemaVersion(let version) {
+                return .unsupportedSchemaVersion(version)
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    static func live() -> WorkspaceImportFileAction {
+        WorkspaceImportFileAction { url in
+            let didStartSecurityScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStartSecurityScopedAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            return try Data(contentsOf: url)
+        }
+    }
+
+    private static func isUserCancellation(_ error: Error) -> Bool {
+        let cocoaError = error as NSError
+        return cocoaError.domain == NSCocoaErrorDomain
+            && cocoaError.code == CocoaError.Code.userCancelled.rawValue
+    }
+}
+
+struct WorkspaceImportConfirmation: Identifiable {
+    let candidate: WorkspaceImportCandidate
+
+    var id: String { "workspace-import-replacement" }
+    let title = "Replace Current Workspace?"
+    let detail = "The selected file is valid. Replacing the workspace will overwrite the current staff, settings, and saved schedules."
+}
+
+enum WorkspaceImportConfirmationDecision: Equatable, Sendable {
+    case confirm
+    case cancel
+}
+
+enum WorkspaceImportConfirmationActionResult: Equatable, Sendable {
+    case cancelled
+    case imported
+    case failed(String)
+}
+
+struct WorkspaceImportConfirmationAction {
+    func perform(
+        decision: WorkspaceImportConfirmationDecision,
+        commit: () throws -> Void
+    ) -> WorkspaceImportConfirmationActionResult {
+        guard decision == .confirm else {
+            return .cancelled
+        }
+
+        do {
+            try commit()
+            return .imported
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+}
+
+enum WorkspaceExportPresentationResult: Equatable, Sendable {
+    case exported
+    case failed
+}
+
+enum WorkspaceExportFileActionResult: Equatable, Sendable {
+    case cancelled
+    case exported
+    case failed(String)
+}
+
+struct WorkspaceExportFileAction {
+    let selectDestination: () -> URL?
+    let write: (Data, URL) throws -> Void
+
+    func perform(exportData: () throws -> Data) -> WorkspaceExportFileActionResult {
+        guard let destination = selectDestination() else {
+            return .cancelled
+        }
+
+        do {
+            let data = try exportData()
+            try write(data, destination)
+            return .exported
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    static func live() -> WorkspaceExportFileAction {
+        WorkspaceExportFileAction(
+            selectDestination: {
+                let savePanel = NSSavePanel()
+                savePanel.nameFieldStringValue = "staff-scheduler-workspace.json"
+                savePanel.allowedContentTypes = [.json]
+                savePanel.canCreateDirectories = true
+                savePanel.isExtensionHidden = false
+
+                guard savePanel.runModal() == .OK else {
+                    return nil
+                }
+
+                return savePanel.url
+            },
+            write: { data, url in
+                try data.write(to: url, options: .atomic)
+            }
+        )
+    }
+}
+
+struct WorkspaceExportPresentation: Identifiable, Equatable, Sendable {
+    let result: WorkspaceExportPresentationResult
+
+    init(result: WorkspaceExportPresentationResult) {
+        self.result = result
+    }
+
+    init?(actionResult: WorkspaceExportFileActionResult) {
+        switch actionResult {
+        case .cancelled:
+            return nil
+        case .exported:
+            result = .exported
+        case .failed:
+            result = .failed
+        }
+    }
+
+    var id: String {
+        switch result {
+        case .exported:
+            return "exported"
+        case .failed:
+            return "failed"
+        }
+    }
+
+    var title: String {
+        switch result {
+        case .exported:
+            return "Workspace Exported"
+        case .failed:
+            return "Workspace Export Failed"
+        }
+    }
+
+    var detail: String {
+        switch result {
+        case .exported:
+            return "The current workspace was saved as a validated JSON file."
+        case .failed:
+            return "The workspace could not be exported. The current workspace was not changed."
+        }
+    }
+}
+
+enum WorkspaceExportActionState: Equatable, Sendable {
+    case available
+    case unavailable
+
+    init(isHydrated: Bool, hydrationError: WorkspaceHydrationError?) {
+        self = isHydrated && hydrationError == nil ? .available : .unavailable
+    }
+
+    var isEnabled: Bool {
+        self == .available
+    }
+}
+
 struct RootWorkspaceView: View {
     private enum ScheduleViewMode: String, CaseIterable, Identifiable {
         case dayCards = "Day Cards"
@@ -13,18 +290,33 @@ struct RootWorkspaceView: View {
     }
 
     @StateObject private var model: StaffSchedulerAppModel
+    private let workspaceImportFileAction: WorkspaceImportFileAction
+    private let workspaceExportFileAction: WorkspaceExportFileAction
     @State private var alertMessage: String?
+    @State private var isWorkspaceImporterPresented = false
+    @State private var workspaceImportConfirmation: WorkspaceImportConfirmation?
+    @State private var workspaceImportPresentation: WorkspaceImportPresentation?
+    @State private var workspaceExportPresentation: WorkspaceExportPresentation?
     @State private var humanReadableSchedulePayload: ActiveScheduleHumanReadablePayload?
     @State private var scheduleViewMode: ScheduleViewMode = .split
 
-    init(model: StaffSchedulerAppModel = StaffSchedulerAppModel()) {
+    init(
+        model: StaffSchedulerAppModel = StaffSchedulerAppModel(),
+        workspaceImportFileAction: WorkspaceImportFileAction = .live(),
+        workspaceExportFileAction: WorkspaceExportFileAction = .live()
+    ) {
         _model = StateObject(wrappedValue: model)
+        self.workspaceImportFileAction = workspaceImportFileAction
+        self.workspaceExportFileAction = workspaceExportFileAction
     }
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { scrollProxy in
                 List {
+                    if let hydrationRecovery = WorkspaceHydrationRecoveryPresentation(error: model.hydrationError) {
+                        hydrationRecoverySection(hydrationRecovery)
+                    }
                     activeScheduleSection(scrollProxy: scrollProxy)
                     generationSettingsSection
                     daysSection
@@ -50,6 +342,71 @@ struct RootWorkspaceView: View {
                 }
             } message: {
                 Text(alertMessage ?? "")
+            }
+            .alert(item: $workspaceImportPresentation) { presentation in
+                Alert(
+                    title: Text(presentation.title),
+                    message: Text(presentation.detail),
+                    dismissButton: .default(Text("OK"))
+                )
+            }
+            .alert(item: $workspaceImportConfirmation) { confirmation in
+                Alert(
+                    title: Text(confirmation.title),
+                    message: Text(confirmation.detail),
+                    primaryButton: .destructive(Text("Replace Workspace")) {
+                        resolveWorkspaceImportConfirmation(
+                            .confirm,
+                            confirmation: confirmation
+                        )
+                    },
+                    secondaryButton: .cancel(Text("Cancel")) {
+                        resolveWorkspaceImportConfirmation(
+                            .cancel,
+                            confirmation: confirmation
+                        )
+                    }
+                )
+            }
+            .alert(item: $workspaceExportPresentation) { presentation in
+                Alert(
+                    title: Text(presentation.title),
+                    message: Text(presentation.detail),
+                    dismissButton: .default(Text("OK"))
+                )
+            }
+            .fileImporter(
+                isPresented: $isWorkspaceImporterPresented,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false,
+                onCompletion: handleWorkspaceImportSelection
+            )
+        }
+    }
+
+    private func hydrationRecoverySection(
+        _ presentation: WorkspaceHydrationRecoveryPresentation
+    ) -> some View {
+        Section("Workspace Recovery") {
+            Label(presentation.title, systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
+
+            Text(presentation.detail)
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Button("Try Again") {
+                    runAction {
+                        try model.hydrate()
+                    }
+                }
+
+                Button("Discard Saved Workspace", role: .destructive) {
+                    runAction {
+                        try model.discardPersistedWorkspaceAfterHydrationFailure()
+                    }
+                }
             }
         }
     }
@@ -244,6 +601,22 @@ struct RootWorkspaceView: View {
 
     private var actionsSection: some View {
         Section("Actions") {
+            Button("Import Workspace…") {
+                isWorkspaceImporterPresented = true
+            }
+            .disabled(WorkspaceImportActionState(
+                isHydrated: model.isHydrated,
+                hydrationError: model.hydrationError
+            ).isEnabled == false)
+
+            Button("Export Workspace…") {
+                exportWorkspace()
+            }
+            .disabled(WorkspaceExportActionState(
+                isHydrated: model.isHydrated,
+                hydrationError: model.hydrationError
+            ).isEnabled == false)
+
             Button("Generate Schedule") {
                 runAction {
                     try model.generateSchedule()
@@ -1154,6 +1527,54 @@ struct RootWorkspaceView: View {
         } catch {
             alertMessage = error.localizedDescription
         }
+    }
+
+    private func handleWorkspaceImportSelection(_ result: Result<[URL], Error>) {
+        let actionResult = workspaceImportFileAction.prepare(
+            selection: result,
+            prepareCandidate: model.prepareWorkspaceImport
+        )
+
+        switch actionResult {
+        case .cancelled:
+            return
+        case .prepared(let candidate):
+            workspaceImportConfirmation = WorkspaceImportConfirmation(candidate: candidate)
+        case .malformedPayload:
+            workspaceImportPresentation = WorkspaceImportPresentation(result: .malformedPayload)
+        case .unsupportedSchemaVersion(let version):
+            workspaceImportPresentation = WorkspaceImportPresentation(
+                result: .unsupportedSchemaVersion(version)
+            )
+        case .failed(let message):
+            alertMessage = message
+        }
+    }
+
+    private func resolveWorkspaceImportConfirmation(
+        _ decision: WorkspaceImportConfirmationDecision,
+        confirmation: WorkspaceImportConfirmation
+    ) {
+        workspaceImportConfirmation = nil
+        let result = WorkspaceImportConfirmationAction().perform(decision: decision) {
+            try model.commitWorkspaceImport(confirmation.candidate)
+        }
+
+        switch result {
+        case .cancelled:
+            return
+        case .imported:
+            workspaceImportPresentation = WorkspaceImportPresentation(result: .imported)
+        case .failed(let message):
+            alertMessage = message
+        }
+    }
+
+    private func exportWorkspace() {
+        let result = workspaceExportFileAction.perform {
+            try model.exportWorkspaceState()
+        }
+        workspaceExportPresentation = WorkspaceExportPresentation(actionResult: result)
     }
 
     private func row(label: String, value: String) -> some View {

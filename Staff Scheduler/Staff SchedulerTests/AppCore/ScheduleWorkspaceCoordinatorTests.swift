@@ -99,6 +99,45 @@ struct ScheduleWorkspaceCoordinatorTests {
     }
 
     @Test
+    func discardPersistedWorkspaceAndResetStateRecoversFromMalformedWorkspacePayload() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(
+            initialState: WorkspaceState(
+                staff: [
+                    SchedulingTestFixtures.makeStaff(id: "rn-loaded", name: "RN Loaded", role: .rn)
+                ]
+            ),
+            loadError: WorkspaceStateStoreLoadError.malformedPayload("bad json")
+        )
+        var coordinator = ScheduleWorkspaceCoordinator(
+            repository: repository,
+            workspaceState: currentState
+        )
+
+        do {
+            try coordinator.hydrateFromRepository()
+            Issue.record("Expected workspace hydration error.")
+        } catch WorkspaceHydrationError.malformedPayload {
+            #expect(coordinator.workspaceState == currentState)
+        }
+
+        try coordinator.discardPersistedWorkspaceAndResetState()
+
+        #expect(repository.clearWorkspaceStateCallCount == 1)
+        #expect(coordinator.workspaceState == .empty)
+
+        try coordinator.hydrateFromRepository()
+
+        #expect(coordinator.workspaceState == .empty)
+        #expect(coordinator.activeSchedule == nil)
+        #expect(coordinator.activeScheduleSource == nil)
+    }
+
+    @Test
     func saveWorkspaceStatePersistsAndUpdatesInMemoryStateAtomically() throws {
         let repository = InMemoryAppRepository()
         var coordinator = ScheduleWorkspaceCoordinator(repository: repository)
@@ -219,20 +258,28 @@ struct ScheduleWorkspaceCoordinatorTests {
 
 private final class InMemoryAppRepository: AppRepository {
     private var state: WorkspaceState
-    private let loadError: Error?
+    private var loadErrors: [Error]
     private(set) var workspaceSaveCallCount = 0
     private(set) var generatedSaveCallCount = 0
     private(set) var manualSaveCallCount = 0
     private(set) var clearCallCount = 0
+    private(set) var clearWorkspaceStateCallCount = 0
 
-    init(initialState: WorkspaceState = .empty, loadError: Error? = nil) {
+    init(
+        initialState: WorkspaceState = .empty,
+        loadError: Error? = nil,
+        loadErrors: [Error] = []
+    ) {
         self.state = initialState
-        self.loadError = loadError
+        self.loadErrors = loadErrors
+        if let loadError {
+            self.loadErrors.append(loadError)
+        }
     }
 
     func loadWorkspaceState() throws -> WorkspaceState {
-        if let loadError {
-            throw loadError
+        if loadErrors.isEmpty == false {
+            throw loadErrors.removeFirst()
         }
 
         return state
@@ -256,6 +303,11 @@ private final class InMemoryAppRepository: AppRepository {
     func clearSchedules() throws {
         clearCallCount += 1
         state.clearSchedules()
+    }
+
+    func clearWorkspaceState() throws {
+        clearWorkspaceStateCallCount += 1
+        state = .empty
     }
 }
 #endif

@@ -411,6 +411,35 @@ struct FileWorkspaceStateStoreTests {
     }
 
     @Test
+    func loadThrowsMalformedPayloadErrorForInvalidISODate() throws {
+        let directoryURL = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directoryURL) }
+
+        let fileURL = directoryURL.appendingPathComponent("workspace-state.json")
+        let store = FileWorkspaceStateStore(fileURL: fileURL)
+        let payload = """
+        {
+          "schema": { "version": 1 },
+          "staff": [],
+          "settings": {
+            "generationStartDate": "not-an-iso-date",
+            "generationWeekCount": 1,
+            "dailyConstraints": []
+          }
+        }
+        """
+
+        try Data(payload.utf8).write(to: fileURL, options: .atomic)
+
+        do {
+            _ = try store.load()
+            Issue.record("Expected malformed payload error for invalid ISO date.")
+        } catch WorkspaceStateStoreLoadError.malformedPayload {
+            #expect(true)
+        }
+    }
+
+    @Test
     func loadThrowsUnsupportedSchemaVersionForFutureWorkspaceVersion() throws {
         let directoryURL = makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directoryURL) }

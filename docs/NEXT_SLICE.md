@@ -1,36 +1,36 @@
 # Next Slice
 
-## Active Slice: Redo Foundation 006 - Active Schedule Analytics Extraction
+## Active Slice: Redo 016 - Validated Import Confirmation Summary
 
-Status: ready after Redo Foundation 005 active-schedule export formatting extraction lands.
+Status: ready after the cumulative Slice 1-11 repair and final reconciliation audits passed.
+
+Recommended execution model: `gpt-5.6-sol` with `high` reasoning.
 
 ## Goal
 
-Reduce `StaffSchedulerAppModel` analytics sprawl by extracting active-schedule analytics projection into a focused helper without changing the operator-facing metrics, alerts, or attention panel output.
+Help the operator identify a validated workspace before destructive replacement by showing a safe, immutable candidate summary in the confirmation UI without exposing decoded workspace state to the UI.
 
 ## Allowed Files
 
 - `Staff Scheduler/AppModel/StaffSchedulerAppModel.swift`
-- `Staff Scheduler/AppModel/ActiveScheduleAnalyticsService.swift`
 - `Staff Scheduler/Staff SchedulerTests/AppModel/StaffSchedulerAppModelTests.swift`
-- `Staff Scheduler/Staff SchedulerTests/AppModel/ActiveScheduleAnalyticsServiceTests.swift`
-- `docs/ISSUES.md`
-- `docs/KNOWLEDGE.md`
-- `docs/DECISIONS.md`
+- `Staff Scheduler/UI/RootWorkspaceView.swift`
+- `Staff Scheduler/Staff SchedulerTests/UI/RootWorkspaceViewTests.swift`
 - `docs/NEXT_SLICE.md`
-
-Do not edit scheduling engine rules, persistence schema, root SwiftUI layout, export helpers, Xcode project settings, or historical parity files in this slice.
 
 ## Required Behavior
 
-- No user-visible behavior regression from Redo Foundation 005.
-- Active schedule analytics, attention metrics, and alert ordering remain byte-for-byte equivalent for the same workspace inputs.
-- `StaffSchedulerAppModel` delegates analytics shaping to a focused helper so future redo slices can continue separating projection, export, analytics, and mutation responsibilities.
+- Add a value-only summary to `WorkspaceImportCandidate` containing staff count, generation week count, and generated/manual schedule presence.
+- Keep the candidate workspace state opaque and preserve prepare-without-mutation behavior.
+- Show the summary in the replacement confirmation detail so the selected workspace is identifiable before confirmation.
+- Preserve silent picker and confirmation cancellation, distinct malformed/unsupported errors, and exactly-once commit behavior.
+- Do not change schema, persistence, scheduling, export, or recovery behavior.
 
 ## Required Tests
 
-- Focused tests for the extracted analytics helper covering coverage counts, attention counts, fairness spread highlights, and ordered alert labels.
-- Characterization coverage proving app-model analytics and attention-panel output remain unchanged after the extraction.
+- Candidate preparation produces the expected summary without saving or mutating.
+- Confirmation detail renders singular/plural staff wording, generation horizon, and saved-schedule presence from the summary.
+- Existing import preparation, confirmation cancellation, and commit tests remain green.
 
 ## Validation
 
@@ -40,7 +40,6 @@ xcodebuild test -quiet -project "Staff Scheduler.xcodeproj" -scheme "Staff Sched
 
 ## Handoff Report
 
-- Summarize analytics boundary extracted and any behavior intentionally unchanged.
-- Include tests added/updated.
-- Include the exact validation command and result.
-- Update this file to the next ready slice.
+- Report the summary fields and confirmation copy.
+- List files changed and focused/full validation.
+- Preserve all pre-existing dirty files and do not stage or commit without explicit authorization.

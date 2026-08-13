@@ -88,6 +88,137 @@ struct LocalAppRepositoryTests {
     }
 
     @Test
+    func importWorkspaceStatePersistsCanonicalSchemaV1AfterValidation() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let importedState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-imported", name: "RN Imported", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-05-01"),
+                generationWeekCount: 2,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            )
+        )
+
+        try repository.importWorkspaceState(from: try JSONEncoder().encode(importedState))
+
+        #expect(try repository.loadWorkspaceState() == importedState)
+    }
+
+    @Test
+    func importWorkspaceStateRejectsMalformedPayloadWithoutReplacingExistingState() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let existingState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-existing", name: "RN Existing", role: .rn)
+            ]
+        )
+        try repository.saveWorkspaceState(existingState)
+
+        do {
+            try repository.importWorkspaceState(from: Data("not json".utf8))
+            Issue.record("Expected malformed workspace import to fail.")
+        } catch let error as WorkspaceStateStoreLoadError {
+            if case .malformedPayload = error {
+                // Expected.
+            } else {
+                Issue.record("Expected malformed payload error, got \(error).")
+            }
+        }
+
+        #expect(try repository.loadWorkspaceState() == existingState)
+    }
+
+    @Test
+    func importWorkspaceStateRejectsInvalidISODateAsMalformedWithoutReplacingExistingState() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let existingState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-existing", name: "RN Existing", role: .rn)
+            ]
+        )
+        try repository.saveWorkspaceState(existingState)
+        let payload = """
+        {
+          "schema": { "version": 1 },
+          "staff": [],
+          "settings": {
+            "generationStartDate": "not-an-iso-date",
+            "generationWeekCount": 1,
+            "dailyConstraints": []
+          }
+        }
+        """
+
+        do {
+            try repository.importWorkspaceState(from: Data(payload.utf8))
+            Issue.record("Expected invalid ISO date import to fail as malformed.")
+        } catch WorkspaceStateStoreLoadError.malformedPayload {
+            #expect(true)
+        }
+
+        #expect(try repository.loadWorkspaceState() == existingState)
+    }
+
+    @Test
+    func importWorkspaceStateRejectsUnsupportedSchemaWithoutReplacingExistingState() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let existingState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-existing", name: "RN Existing", role: .rn)
+            ]
+        )
+        try repository.saveWorkspaceState(existingState)
+        let unsupportedState = WorkspaceState(schema: WorkspaceSchema(version: 999))
+
+        do {
+            try repository.importWorkspaceState(from: try JSONEncoder().encode(unsupportedState))
+            Issue.record("Expected unsupported schema import to fail.")
+        } catch WorkspaceStateStoreLoadError.unsupportedSchemaVersion(let version) {
+            #expect(version == 999)
+        }
+
+        #expect(try repository.loadWorkspaceState() == existingState)
+    }
+
+    @Test
+    func exportWorkspaceStateEncodesCompleteCanonicalSchemaV1StateWithoutWriting() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-exported", name: "RN Exported", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-05-01"),
+                generationWeekCount: 2,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            ),
+            generatedSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-05-01"),
+                savedAt: SchedulingTestFixtures.date("2026-05-02")
+            ),
+            manualSchedule: SavedSchedule(
+                schedule: makeSchedule(startISO: "2026-05-08"),
+                savedAt: SchedulingTestFixtures.date("2026-05-09")
+            ),
+            isManualScheduleStale: true
+        )
+        try repository.saveWorkspaceState(state)
+
+        let data = try repository.exportWorkspaceState()
+        let decoded = try WorkspaceStateStoreCodec.decodeCanonicalWorkspaceState(from: data)
+
+        #expect(decoded.schema == .current)
+        #expect(decoded == state)
+    }
+
+    @Test
     func saveGeneratedSchedulePersistsGeneratedSchedule() throws {
         let store = InMemoryWorkspaceStateStore()
         let repository = LocalAppRepository(store: store)
@@ -181,6 +312,38 @@ struct LocalAppRepositoryTests {
         #expect(loaded.manualSchedule == nil)
         #expect(loaded.staff == state.staff)
         #expect(loaded.settings == state.settings)
+    }
+
+    @Test
+    func clearWorkspaceStateRemovesPersistedWorkspaceAndFutureLoadsReturnEmptyState() throws {
+        let store = InMemoryWorkspaceStateStore()
+        let repository = LocalAppRepository(store: store)
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-9", name: "RN 9", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-19"),
+                generationWeekCount: 3,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .sunday, rnCount: 2, pctCount: 1)
+                ]
+            ),
+            generatedSchedule: SavedSchedule(schedule: makeSchedule(startISO: "2026-04-19")),
+            manualSchedule: SavedSchedule(schedule: makeSchedule(startISO: "2026-04-26")),
+            isManualScheduleStale: true
+        )
+
+        try repository.saveWorkspaceState(state)
+        try repository.clearWorkspaceState()
+
+        let loaded = try repository.loadWorkspaceState()
+
+        #expect(loaded == .empty)
+        #expect(loaded.schema == .current)
+        #expect(loaded.generatedSchedule == nil)
+        #expect(loaded.manualSchedule == nil)
+        #expect(loaded.hasStaleManualScheduleWarning == false)
     }
 
     private func makeSchedule(startISO: String) -> ScheduleBlock {

@@ -70,6 +70,11 @@ enum DateMath {
     }
 
     nonisolated static func preserveLocalCalendarDay(_ date: Date) -> Date {
+        // Keep canonical UTC day-only values stable (e.g. parsed ISO dates).
+        if date == startOfDay(date) {
+            return date
+        }
+
         let localCalendar = Calendar.autoupdatingCurrent
         let components = localCalendar.dateComponents([.year, .month, .day], from: date)
 

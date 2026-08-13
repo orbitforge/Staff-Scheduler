@@ -1,220 +1,227 @@
 Rule Policy Matrix (Native)
 
-Last updated: March 31, 2026
+Last updated: July 21, 2026
 Purpose: Define scheduling policy for the native macOS app without PWA compatibility constraints.
 
-How to use this document
-- Hard rules: must always be enforced.
-- Soft rules: influence scoring/prioritization but may be overridden.
-- Post-processing rules: applied after base generation.
-- Orchestration rules: control app behavior and persistence.
+Current source of truth:
+- Native Swift sources and in-tree tests are canonical.
+- Historical PWA parity artifacts are reference-only.
+- Redo policy decisions live in docs/DECISIONS.md.
+- Next implementation scope lives in docs/NEXT_SLICE.md.
 
-Status keys
+How to use this document:
+- Hard rules must always be enforced.
+- Soft rules influence scoring/prioritization but may be overridden by stronger rules.
+- Post-processing rules improve an already generated schedule.
+- Orchestration rules control workspace behavior, persistence, and operator trust.
+
+Status keys:
 - Planned: approved policy, not implemented.
-- In Progress: partially implemented or missing tests.
-- Done: implemented and covered by tests.
+- In Progress: partially implemented or missing important UI/test coverage.
+- Done: implemented and covered by current in-tree tests.
+- Historical: no longer current native policy.
 
-Implementation-ready policy note (Phase 0 freeze)
-- Hard-rule precedence (fixed): lock validity -> role -> qualification -> one-shift-per-day -> availability (PTO, blocked weekday, date-to-work override) -> fallback.
+Implementation-ready policy note:
+- Hard-rule precedence: lock validity -> role -> qualification -> one-shift-per-day -> availability (PTO, blocked weekday, date-to-work override) -> fallback.
 - One-shift-per-day boundary: per local clinic calendar day; manual and locked assignments cannot violate this.
 - Availability precedence:
-  PTO always blocks normal-path assignment.
+  PTO blocks normal-path assignment.
   Requested date-to-work overrides recurring blocked weekday only.
-  If fallback mode allows PTO override, assignment must emit explicit alert reason.
+  PTO override is allowed only in explicit fallback policy and must carry an alert reason.
 - Qualification source of truth:
-  opener requires `Staff.canOpen == true`
-  closer requires `Staff.canClose == true`
+  opener requires Staff.canOpen == true
+  closer requires Staff.canClose == true
   if no qualified candidate exists, shift remains unfilled unless fallback policy applies.
 - Fallback non-negotiable hard rules: role match, qualification, one-shift-per-day.
-- Deterministic equal-score tie-break order: stable sort by staff ID (ascending), then staff name (ascending), then slot position (ascending).
-- Material global inputs that invalidate manual schedule: role, opener/closer qualification, blocked weekdays, PTO dates, requested date-to-work overrides, daily shift constraints, and shift-hours configuration.
+- Deterministic equal-score tie-break order: stable sort by staff ID (ascending), then staff name (ascending), then slot position (ascending), unless a nonzero tie-break seed is intentionally supplied.
+- Manual schedule policy: preserve manual schedules when staff/settings change, but mark them potentially stale and offer regenerate/clear actions.
 
 Category: Hard Rules
 
 Rule: Role match for assignment
 Type: Hard
 Rationale: Prevent unsafe cross-role assignment.
-Owner (Swift): Scheduling/Rules/EligibilityFilter.swift
-Test target: Scheduling/Rules/EligibilityFilterTests.swift
+Current owner: Scheduling/Rules/EligibilityFilter.swift; AppCore/WorkspaceState.swift
+Current tests: Scheduling/Rules/EligibilityFilterTests.swift; AppCore/WorkspaceStateTests.swift
 User impact if wrong: RN/PCT mismatch in schedule.
-Status: Planned
+Status: Done
 
 Rule: One shift per person per day
 Type: Hard
 Rationale: Prevent double-booking.
-Owner (Swift): Scheduling/Generation/DayAssignmentGenerator.swift, Scheduling/Actions/ShiftSwapValidator.swift
-Test target: Scheduling/Generation/DayAssignmentGeneratorTests.swift, Scheduling/Actions/ShiftSwapValidatorTests.swift
+Current owner: Scheduling/Rules/EligibilityFilter.swift; Scheduling/Core/RunningScheduleStats.swift; AppCore/WorkspaceState.swift
+Current tests: Scheduling/Rules/EligibilityFilterTests.swift; Scheduling/Core/RunningScheduleStatsTests.swift; AppCore/WorkspaceStateTests.swift
 User impact if wrong: Staff appears in multiple same-day slots.
-Status: Planned
+Status: Done
 
 Rule: PTO date block
 Type: Hard
 Rationale: Requested day off should be respected in normal assignment.
-Owner (Swift): Scheduling/Rules/AvailabilityRule.swift
-Test target: Scheduling/Rules/AvailabilityRuleTests.swift
+Current owner: Scheduling/Rules/AvailabilityRule.swift
+Current tests: Scheduling/Rules/AvailabilityRuleTests.swift
 User impact if wrong: Staff scheduled on requested PTO day.
-Status: Planned
+Status: Done
 
 Rule: Recurring blocked weekday with explicit date-to-work override
 Type: Hard
 Rationale: Weekly constraints should apply unless explicit exception exists.
-Owner (Swift): Scheduling/Rules/AvailabilityRule.swift
-Test target: Scheduling/Rules/AvailabilityRuleTests.swift
+Current owner: Scheduling/Rules/AvailabilityRule.swift
+Current tests: Scheduling/Rules/AvailabilityRuleTests.swift
 User impact if wrong: Staff excluded incorrectly or scheduled on blocked day unexpectedly.
-Status: Planned
+Status: Done
 
 Rule: Qualification for opener/closer slots
 Type: Hard
 Rationale: Ensure assignment only to qualified staff.
-Owner (Swift): Scheduling/Rules/QualificationRule.swift
-Test target: Scheduling/Rules/QualificationRuleTests.swift
+Current owner: Scheduling/Rules/EligibilityFilter.swift; Scheduling/Generation/DayAssignmentGenerator.swift
+Current tests: Scheduling/Rules/EligibilityFilterTests.swift; Scheduling/Generation/DayAssignmentGeneratorSingleDayGenerationTests.swift; Scheduling/Generation/DayAssignmentGeneratorScoringTests.swift
 User impact if wrong: Unsafe or invalid slot assignment.
-Status: Planned
+Status: Done
 
 Rule: Locked assignment preservation during regeneration
 Type: Hard
 Rationale: Respect user lock intent.
-Owner (Swift): Scheduling/Generation/LockedAssignmentPreserver.swift
-Test target: Scheduling/Generation/LockedAssignmentPreserverTests.swift
+Current owner: Scheduling/Generation/DayAssignmentGenerator.swift; AppCore/WorkspaceState.swift
+Current tests: Scheduling/Generation/DayAssignmentGeneratorSingleDayGenerationTests.swift; Scheduling/Generation/DayAssignmentGeneratorMultiDayGenerationTests.swift; AppCore/WorkspaceStateTests.swift; AppModel/StaffSchedulerAppModelTests.swift
 User impact if wrong: User trust loss due to lock violations.
-Status: Planned
+Status: Done
 
 Category: Soft Rules (Scoring)
 
 Rule: Float day priority
-Type: Soft (very high weight)
+Type: Soft
 Rationale: Float staff should cover designated days first when valid.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift
-User impact if wrong: Float strategy fails.
+Current owner: Staff model and persistence only; no scheduling scorer owner yet.
+Current tests: AppCore/WorkspaceStateTests.swift; AppModel/StaffSchedulerAppModelTests.swift cover editing/persistence only.
+User impact if wrong: Float strategy may not affect generated schedules.
 Status: Planned
 
 Rule: Requested day-to-work preference (any/open/close)
-Type: Soft (high weight)
+Type: Soft
 Rationale: Honor explicit desire to work and slot preference when possible.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift, Scheduling/Scoring/PositionPriorityResolver.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift, Scheduling/Scoring/PositionPriorityResolverTests.swift
-User impact if wrong: Requested shifts ignored.
-Status: Planned
+Current owner: Scheduling/Scoring/CandidateScorer.swift; Scheduling/Generation/DayAssignmentGenerator.swift
+Current tests: Scheduling/Scoring/CandidateScorerTests.swift; Scheduling/Generation/DayAssignmentGeneratorScoringTests.swift; Scheduling/Generation/DayAssignmentGeneratorSingleDayGenerationTests.swift
+User impact if wrong: Requested shifts ignored or assigned to wrong slot.
+Status: Done
 
 Rule: Weekly target balancing by role
 Type: Soft
 Rationale: Keep workload equitable across staff.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift
+Current owner: Scheduling/Scoring/CandidateScorer.swift; Scheduling/Generation/DayAssignmentGenerator.swift; Scheduling/Analytics/RNWeeklyDistributionValidator.swift
+Current tests: Scheduling/Scoring/CandidateScorerTests.swift; Scheduling/Generation/ScheduleBlockGenerationTests.swift; Scheduling/Analytics/RNWeeklyDistributionValidatorTests.swift
 User impact if wrong: Persistent over/under allocation.
-Status: Planned
+Status: Done
 
 Rule: Consecutive day pressure controls
 Type: Soft
 Rationale: Reduce burnout patterns.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift
+Current owner: Scheduling/Scoring/CandidateScorer.swift; Scheduling/Core/RunningScheduleStats.swift
+Current tests: Scheduling/Scoring/CandidateScorerTests.swift; Scheduling/Core/RunningScheduleStatsTests.swift
 User impact if wrong: Excessive streaks.
-Status: Planned
+Status: Done
 
 Rule: Saturday distribution fairness
 Type: Soft
 Rationale: Spread weekend burden appropriately.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift
+Current owner: Scheduling/Scoring/CandidateScorer.swift; Scheduling/Core/RunningScheduleStats.swift
+Current tests: Scheduling/Scoring/CandidateScorerTests.swift; Scheduling/Generation/ScheduleBlockGenerationTests.swift
 User impact if wrong: Weekend inequity.
-Status: Planned
+Status: Done
 
 Rule: Position fairness (key PCT positions)
 Type: Soft
 Rationale: Avoid repeatedly assigning the same high-friction slots.
-Owner (Swift): Scheduling/Scoring/CandidateScorer.swift
-Test target: Scheduling/Scoring/CandidateScorerTests.swift
+Current owner: Scheduling/Scoring/CandidateScorer.swift; Scheduling/Analytics/PCTFairnessDebugSummary.swift
+Current tests: Scheduling/Scoring/CandidateScorerTests.swift; Scheduling/Analytics/PCTFairnessDebugSummaryTests.swift; Scheduling/Generation/DayAssignmentGeneratorMultiDayGenerationTests.swift
 User impact if wrong: Perceived favoritism or fatigue hotspots.
-Status: Planned
+Status: Done
 
 Category: Fallback Rules
 
 Rule: Least-bad fallback candidate when no normal candidate exists
 Type: Fallback
-Rationale: Fill critical shifts where possible.
-Owner (Swift): Scheduling/Scoring/FallbackAssignmentResolver.swift
-Test target: Scheduling/Scoring/FallbackAssignmentResolverTests.swift
+Rationale: Fill critical shifts where possible without violating non-negotiable rules.
+Current owner: Not yet centralized.
+Current tests: No focused fallback resolver tests.
 User impact if wrong: Excess unfilled slots or poor fallback quality.
 Status: Planned
 
 Rule: Alert reason assignment on fallback
 Type: Fallback
 Rationale: Explain why an exception occurred.
-Owner (Swift): Scheduling/Scoring/FallbackAssignmentResolver.swift
-Test target: Scheduling/Scoring/FallbackAssignmentResolverTests.swift
+Current owner: Scheduling/Rules/AvailabilityRule.swift; Scheduling/Policy/SchedulingPolicy.swift
+Current tests: Availability fallback policy is not yet covered end-to-end in generation/app model.
 User impact if wrong: Opaque or misleading alerts.
-Status: Planned
+Status: In Progress
 
 Rule: Unfilled sentinel assignment when no candidate exists
 Type: Fallback
 Rationale: Represent staffing gaps explicitly.
-Owner (Swift): Scheduling/Scoring/FallbackAssignmentResolver.swift
-Test target: Scheduling/Scoring/FallbackAssignmentResolverTests.swift
+Current owner: Domain/Assignment.swift; Scheduling/Generation/DayAssignmentGenerator.swift
+Current tests: Domain/DomainModelTests.swift; Scheduling/Generation/DayAssignmentGeneratorSingleDayGenerationTests.swift; Scheduling/Core/ScheduleStateAccumulatorTests.swift
 User impact if wrong: Hidden coverage failures.
-Status: Planned
+Status: Done
 
 Category: Post-Processing Rules
 
 Rule: Weekly rebalancing passes
 Type: Post-processing
 Rationale: Improve fairness after greedy generation.
-Owner (Swift): Scheduling/PostProcessing/WeeklyPCTBalancer.swift
-Test target: Scheduling/PostProcessing/WeeklyPCTBalancerTests.swift
+Current owner: Scheduling/Generation/DayAssignmentGenerator.swift; Scheduling/Analytics/RNWeeklyDistributionValidator.swift
+Current tests: Scheduling/Generation/ScheduleBlockGenerationTests.swift; Scheduling/Generation/DayAssignmentGeneratorMultiDayGenerationTests.swift
 User impact if wrong: Raw generation bias remains.
-Status: Planned
+Status: Done
 
 Rule: Weekend smoothing policy
 Type: Post-processing
 Rationale: Improve weekend recovery patterns.
-Owner (Swift): Scheduling/PostProcessing/WeekendSmoother.swift, Scheduling/PostProcessing/WeekendSwapResolver.swift
-Test target: Scheduling/PostProcessing/WeekendSmootherTests.swift
+Current owner: Scheduling/Generation/DayAssignmentGenerator.swift
+Current tests: Scheduling/Generation/DayAssignmentGeneratorWeekendSmoothingTests.swift
 User impact if wrong: Staff dissatisfaction from weekend patterns.
-Status: Planned
+Status: Done
 
 Rule: Validation gate with retry strategy
 Type: Post-processing
 Rationale: Reject low-quality schedules and retry bounded times.
-Owner (Swift): Scheduling/PostProcessing/RNBalanceValidator.swift, Scheduling/PostProcessing/RetriedScheduleGenerator.swift
-Test target: Scheduling/PostProcessing/RNBalanceValidatorTests.swift, Scheduling/PostProcessing/RetriedScheduleGeneratorTests.swift
+Current owner: Scheduling/Generation/DayAssignmentGenerator.swift; Scheduling/Analytics/RNWeeklyDistributionValidator.swift
+Current tests: Scheduling/Generation/ScheduleBlockGenerationTests.swift; Scheduling/Analytics/RNWeeklyDistributionValidatorTests.swift
 User impact if wrong: Inconsistent schedule quality.
-Status: Planned
+Status: Done
 
 Category: Orchestration and UX Rules
 
 Rule: Manual schedule overrides generated schedule in workspace
 Type: Orchestration
-Rationale: User edits/regeneration should be authoritative until invalidated.
-Owner (Swift): AppCore/ScheduleWorkspaceCoordinator.swift
-Test target: AppCore/ScheduleWorkspaceCoordinatorTests.swift
+Rationale: User edits/regeneration should be authoritative until explicitly cleared or superseded.
+Current owner: AppCore/WorkspaceState.swift; AppCore/ScheduleWorkspaceCoordinator.swift; AppModel/StaffSchedulerAppModel.swift
+Current tests: AppCore/WorkspaceStateTests.swift; AppCore/ScheduleWorkspaceCoordinatorTests.swift; AppModel/StaffSchedulerAppModelTests.swift
 User impact if wrong: User edits appear lost.
-Status: Planned
+Status: Done
 
-Rule: Invalidate manual schedule when global inputs materially change
+Rule: Warn when global inputs materially change while a manual schedule exists
 Type: Orchestration
-Rationale: Prevent stale schedule use under changed assumptions.
-Owner (Swift): AppCore/ScheduleWorkspaceCoordinator.swift
-Test target: AppCore/ScheduleWorkspaceCoordinatorTests.swift
-User impact if wrong: Incorrect schedule trusted.
-Status: Planned
+Rationale: Preserve user work while making stale schedule assumptions visible.
+Current owner: AppCore/WorkspaceState.swift; AppModel/WorkspaceMutationController.swift; AppModel/StaffSchedulerAppModel.swift
+Current tests: AppCore/WorkspaceStateTests.swift; AppModel/StaffSchedulerAppModelTests.swift
+User impact if wrong: Incorrect schedule trusted silently, or user edits are destroyed by auto-clear.
+Status: Done
 
 Rule: Persist and restore workspace state reliably
 Type: Orchestration
 Rationale: Operational continuity across launches.
-Owner (Swift): Persistence/AppRepository.swift
-Test target: Persistence/AppRepositoryTests.swift
+Current owner: Persistence/AppRepository.swift; Persistence/WorkspaceStateStore.swift; AppCore/WorkspaceState.swift
+Current tests: Persistence/LocalAppRepositoryTests.swift; Persistence/FileWorkspaceStateStoreTests.swift; AppCore/WorkspaceStateTests.swift
 User impact if wrong: Data loss or startup inconsistency.
-Status: Planned
+Status: In Progress
 
 Rule: Swap workflow validates before mutating and clears resolved alerts
 Type: Orchestration
 Rationale: Safe manual corrections with clear UI state.
-Owner (Swift): Scheduling/Actions/ShiftSwapValidator.swift, Scheduling/Actions/ShiftSwapService.swift
-Test target: Scheduling/Actions/ShiftSwapValidatorTests.swift, Scheduling/Actions/ShiftSwapServiceTests.swift
+Current owner: AppCore/WorkspaceState.swift; Scheduling/Actions/ShiftSwapValidator.swift; AppModel/StaffSchedulerAppModel.swift
+Current tests: AppCore/WorkspaceStateTests.swift; AppModel/StaffSchedulerAppModelTests.swift; Scheduling/Integration/EligibilityKernelIntegrationTests.swift
 User impact if wrong: Invalid swaps or stale warning badges.
-Status: Planned
+Status: In Progress
 
-Change control
-- Any policy change must update this file and corresponding test plan before implementation.
-- If a rule changes from Hard to Soft (or inverse), include explicit product rationale in commit message.
+Change control:
+- Any policy change must update this file, docs/DECISIONS.md, and the corresponding test plan before implementation.
+- If a rule changes from Hard to Soft, or Soft to Hard, include explicit product rationale in the slice handoff.

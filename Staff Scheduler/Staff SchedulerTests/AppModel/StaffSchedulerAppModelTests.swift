@@ -136,6 +136,243 @@ struct StaffSchedulerAppModelTests {
     }
 
     @Test
+    func hydrationFailureBlocksPersistenceMutationsUntilRecovery() throws {
+        let repository = InMemoryAppRepository(
+            loadError: WorkspaceStateStoreLoadError.malformedPayload("bad json")
+        )
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: repository)
+        )
+
+        do {
+            try model.hydrate()
+            Issue.record("Expected workspace hydration error.")
+        } catch WorkspaceHydrationError.malformedPayload {
+            // Expected.
+        }
+
+        do {
+            try model.updateGenerationWeekCount(2)
+            Issue.record("Expected workspace mutation to require hydration.")
+        } catch WorkspaceMutationError.hydrationRequired {
+            // Expected.
+        }
+
+        do {
+            try model.generateSchedule()
+            Issue.record("Expected schedule generation to require hydration.")
+        } catch WorkspaceMutationError.hydrationRequired {
+            // Expected.
+        }
+
+        do {
+            try model.clearSchedules()
+            Issue.record("Expected schedule clearing to require hydration.")
+        } catch WorkspaceMutationError.hydrationRequired {
+            // Expected.
+        }
+
+        #expect(repository.workspaceSaveCallCount == 0)
+        #expect(repository.generatedSaveCallCount == 0)
+        #expect(repository.clearCallCount == 0)
+        #expect(repository.clearWorkspaceStateCallCount == 0)
+    }
+
+    @Test
+    func hydratedWorkspaceMutationStillPersists() throws {
+        let initialState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-1", name: "RN 1", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(initialState: initialState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: initialState
+            )
+        )
+
+        try model.hydrate()
+        try model.updateGenerationWeekCount(2)
+
+        #expect(model.isHydrated == true)
+        #expect(model.hydrationError == nil)
+        #expect(model.generationWeekCount == 2)
+        #expect(repository.workspaceSaveCallCount == 1)
+        #expect(repository.state == model.workspaceState)
+    }
+
+    @Test
+    func importWorkspaceStateValidatesThenReplacesHydratedWorkspace() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let importedState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "pct-imported", name: "PCT Imported", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-05-12"),
+                generationWeekCount: 3,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            )
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+
+        try model.hydrate()
+        try model.importWorkspaceState(from: try JSONEncoder().encode(importedState))
+
+        #expect(model.isHydrated == true)
+        #expect(model.hydrationError == nil)
+        #expect(model.workspaceState == importedState)
+        #expect(repository.state == importedState)
+        #expect(repository.workspaceSaveCallCount == 1)
+    }
+
+    @Test
+    func preparedWorkspaceImportDoesNotMutateUntilCommitAndCommitPersistsOnce() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let importedState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "pct-imported", name: "PCT Imported", role: .pct)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-05-12"),
+                generationWeekCount: 3,
+                dailyConstraints: WorkspaceState.defaultDailyConstraints
+            )
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+        try model.hydrate()
+
+        let candidate = try model.prepareWorkspaceImport(
+            from: JSONEncoder().encode(importedState)
+        )
+
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+
+        try model.commitWorkspaceImport(candidate)
+
+        #expect(model.workspaceState == importedState)
+        #expect(repository.state == importedState)
+        #expect(repository.workspaceSaveCallCount == 1)
+    }
+
+    @Test
+    func prepareWorkspaceImportMalformedPayloadPreservesHydratedWorkspace() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+        try model.hydrate()
+
+        do {
+            _ = try model.prepareWorkspaceImport(from: Data("not json".utf8))
+            Issue.record("Expected malformed workspace import preparation to fail.")
+        } catch WorkspaceStateStoreLoadError.malformedPayload {
+            // Expected.
+        }
+
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+    }
+
+    @Test
+    func prepareWorkspaceImportUnsupportedSchemaPreservesHydratedWorkspace() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+        try model.hydrate()
+        let unsupportedState = WorkspaceState(schema: WorkspaceSchema(version: 999))
+
+        do {
+            _ = try model.prepareWorkspaceImport(from: try JSONEncoder().encode(unsupportedState))
+            Issue.record("Expected unsupported schema import preparation to fail.")
+        } catch WorkspaceStateStoreLoadError.unsupportedSchemaVersion(let version) {
+            #expect(version == 999)
+        }
+
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+    }
+
+    @Test
+    func exportWorkspaceStateIsHydrationGatedAndReadOnly() throws {
+        let currentState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(initialState: currentState)
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: currentState
+            )
+        )
+
+        do {
+            _ = try model.exportWorkspaceState()
+            Issue.record("Expected workspace export to require hydration.")
+        } catch WorkspaceMutationError.hydrationRequired {
+            // Expected.
+        }
+
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+
+        try model.hydrate()
+        let data = try model.exportWorkspaceState()
+        let exportedState = try WorkspaceStateStoreCodec.decodeCanonicalWorkspaceState(from: data)
+
+        #expect(exportedState == currentState)
+        #expect(model.workspaceState == currentState)
+        #expect(repository.state == currentState)
+        #expect(repository.workspaceSaveCallCount == 0)
+    }
+
+    @Test
     func hydrateClearsPreviousHydrationErrorAfterSuccessfulLoad() throws {
         let state = WorkspaceState(
             staff: [
@@ -167,6 +404,90 @@ struct StaffSchedulerAppModelTests {
     }
 
     @Test
+    func discardPersistedWorkspaceAfterMalformedHydrationFailureClearsErrorAndStartsFresh() throws {
+        let initialState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(
+            initialState: WorkspaceState(
+                staff: [
+                    SchedulingTestFixtures.makeStaff(id: "rn-loaded", name: "RN Loaded", role: .rn)
+                ]
+            ),
+            loadError: WorkspaceStateStoreLoadError.malformedPayload("bad json")
+        )
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: initialState
+            )
+        )
+
+        do {
+            try model.hydrate()
+            Issue.record("Expected workspace hydration error.")
+        } catch WorkspaceHydrationError.malformedPayload {
+            #expect(model.hydrationError == .malformedPayload)
+        }
+
+        try model.discardPersistedWorkspaceAfterHydrationFailure()
+
+        #expect(repository.clearWorkspaceStateCallCount == 1)
+        #expect(model.hydrationError == nil)
+        #expect(model.isHydrated == true)
+        #expect(model.workspaceState == .empty)
+        #expect(model.hasSchedule == false)
+        #expect(model.hasStaleManualScheduleWarning == false)
+
+        try model.updateGenerationWeekCount(2)
+
+        #expect(model.generationWeekCount == 2)
+        #expect(repository.workspaceSaveCallCount == 1)
+    }
+
+    @Test
+    func discardPersistedWorkspaceAfterUnsupportedSchemaHydrationFailureClearsErrorAndStartsFresh() throws {
+        let initialState = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-current", name: "RN Current", role: .rn)
+            ]
+        )
+        let repository = InMemoryAppRepository(
+            initialState: WorkspaceState(
+                staff: [
+                    SchedulingTestFixtures.makeStaff(id: "rn-loaded", name: "RN Loaded", role: .rn)
+                ]
+            ),
+            loadError: WorkspaceStateStoreLoadError.unsupportedSchemaVersion(999)
+        )
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: repository,
+                workspaceState: initialState
+            )
+        )
+
+        do {
+            try model.hydrate()
+            Issue.record("Expected workspace hydration error.")
+        } catch WorkspaceHydrationError.unsupportedSchemaVersion(let version) {
+            #expect(version == 999)
+            #expect(model.hydrationError == .unsupportedSchemaVersion(999))
+        }
+
+        try model.discardPersistedWorkspaceAfterHydrationFailure()
+
+        #expect(repository.clearWorkspaceStateCallCount == 1)
+        #expect(model.hydrationError == nil)
+        #expect(model.isHydrated == true)
+        #expect(model.workspaceState == .empty)
+        #expect(model.hasSchedule == false)
+        #expect(model.hasStaleManualScheduleWarning == false)
+    }
+
+    @Test
     func generateSchedulePersistsGeneratedScheduleAndUpdatesWorkspace() throws {
         let state = WorkspaceState(
             staff: [
@@ -185,6 +506,7 @@ struct StaffSchedulerAppModelTests {
         let coordinator = ScheduleWorkspaceCoordinator(repository: repository, workspaceState: state)
         let model = StaffSchedulerAppModel(coordinator: coordinator)
 
+        try model.hydrate()
         try model.generateSchedule()
 
         #expect(repository.generatedSaveCallCount == 1)
@@ -209,6 +531,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: state)
         )
 
+        try model.hydrate()
         try model.moveStaff(fromOffsets: IndexSet(integer: 0), toOffset: 2)
 
         #expect(model.workspaceState.staff.map(\.id) == ["pct-1", "rn-1", "rn-2"])
@@ -290,6 +613,79 @@ struct StaffSchedulerAppModelTests {
         #expect(analytics.alerts[0].labels.contains("1 unfilled"))
         #expect(analytics.alerts[1].title == "Thu 2026-04-02")
         #expect(analytics.alerts[1].labels.contains("1 alert"))
+    }
+
+    @Test
+    func activeScheduleAnalyticsReturnsNilWhenNoActiveScheduleExists() {
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: InMemoryAppRepository())
+        )
+
+        #expect(model.activeScheduleAnalytics == nil)
+        #expect(model.activeScheduleAttentionPanel == nil)
+    }
+
+    @Test
+    func activeScheduleAnalyticsUsesManualScheduleWhenManualOverridesGenerated() throws {
+        let generatedSchedule = SavedSchedule(
+            schedule: ScheduleBlock(
+                startDate: SchedulingTestFixtures.date("2026-04-01"),
+                weeks: 1,
+                days: [
+                    DaySchedule(
+                        date: SchedulingTestFixtures.date("2026-04-01"),
+                        assignments: [
+                            Assignment(role: .rn, position: 0, staffId: "rn-generated", staffName: "RN Generated")
+                        ]
+                    )
+                ]
+            ),
+            savedAt: SchedulingTestFixtures.date("2026-04-02")
+        )
+        let manualSchedule = SavedSchedule(
+            schedule: ScheduleBlock(
+                startDate: SchedulingTestFixtures.date("2026-04-08"),
+                weeks: 1,
+                days: [
+                    DaySchedule(
+                        date: SchedulingTestFixtures.date("2026-04-08"),
+                        assignments: [
+                            Assignment.unfilled(role: .rn, position: 0)
+                        ]
+                    )
+                ]
+            ),
+            savedAt: SchedulingTestFixtures.date("2026-04-09")
+        )
+        let state = WorkspaceState(
+            staff: [
+                SchedulingTestFixtures.makeStaff(id: "rn-generated", name: "RN Generated", role: .rn),
+                SchedulingTestFixtures.makeStaff(id: "rn-manual", name: "RN Manual", role: .rn)
+            ],
+            settings: WorkspaceSettings(
+                generationStartDate: SchedulingTestFixtures.date("2026-04-08"),
+                generationWeekCount: 1,
+                dailyConstraints: [
+                    SchedulingTestFixtures.makeDayConstraint(weekday: .wednesday, rnCount: 1, pctCount: 0)
+                ]
+            ),
+            generatedSchedule: generatedSchedule,
+            manualSchedule: manualSchedule
+        )
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(
+                repository: InMemoryAppRepository(initialState: state),
+                workspaceState: state
+            )
+        )
+
+        let analytics = try #require(model.activeScheduleAnalytics)
+
+        #expect(model.activeScheduleSource == .manual)
+        #expect(analytics.requiredAssignments == 1)
+        #expect(analytics.filledAssignments == 0)
+        #expect(analytics.shortageCount == 1)
+        #expect(analytics.alerts.first?.title == "Wed 2026-04-08")
     }
 
     @Test
@@ -381,6 +777,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository)
         )
 
+        try model.hydrate()
         let midday = SchedulingTestFixtures.date("2026-04-12").addingTimeInterval(15 * 60 * 60)
         try model.updateGenerationStartDate(midday)
         try model.updateGenerationWeekCount(0)
@@ -409,6 +806,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         try model.addStaff()
         let addedStaffID = try #require(model.workspaceState.staff.last?.id)
 
@@ -442,6 +840,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         let ptoDate = SchedulingTestFixtures.date("2026-04-17")
         let requestedDate = SchedulingTestFixtures.date("2026-04-18")
 
@@ -504,6 +903,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         try model.updateGenerationStartDate(SchedulingTestFixtures.date("2026-04-13"))
         try model.updateGenerationWeekCount(3)
         try model.updateDailyConstraintCount(weekday: .monday, role: .rn, count: 2)
@@ -550,6 +950,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         #expect(model.hasStaleManualScheduleWarning == false)
 
         try model.updateGenerationWeekCount(2)
@@ -590,6 +991,7 @@ struct StaffSchedulerAppModelTests {
             )
         )
 
+        try regenerateModel.hydrate()
         try regenerateModel.updateGenerationWeekCount(2)
         #expect(regenerateModel.hasStaleManualScheduleWarning == true)
 
@@ -608,6 +1010,7 @@ struct StaffSchedulerAppModelTests {
             )
         )
 
+        try clearModel.hydrate()
         try clearModel.updateDailyConstraintCount(weekday: .monday, role: .rn, count: 0)
         #expect(clearModel.hasStaleManualScheduleWarning == true)
 
@@ -646,6 +1049,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         try model.updateGenerationWeekCount(2)
         #expect(model.hasStaleManualScheduleWarning == true)
         #expect(model.activeScheduleSource == .manual)
@@ -781,6 +1185,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.updateStaffName(id: "rn-1", name: "RN Updated")
         try model.updateDailyConstraintCount(weekday: .sunday, role: .rn, count: 2)
 
@@ -827,6 +1232,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.assignStaff(
             withID: "rn-2",
             toAssignmentOn: SchedulingTestFixtures.date("2026-04-01"),
@@ -882,6 +1288,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.reassignAssignment(
             from: ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .rn, position: 0),
             to: ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .rn, position: 1)
@@ -933,6 +1340,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.swapAssignments(
             ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .pct, position: 0),
             with: ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .pct, position: 1)
@@ -984,6 +1392,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         do {
             try model.swapAssignments(
                 ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .rn, position: 0),
@@ -1036,6 +1445,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         do {
             try model.reassignAssignment(
                 from: ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .rn, position: 0),
@@ -1088,6 +1498,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         do {
             try model.swapAssignments(
                 ScheduleSlotReference(date: SchedulingTestFixtures.date("2026-04-01"), role: .pct, position: 0),
@@ -1159,6 +1570,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.clearAssignment(
             on: SchedulingTestFixtures.date("2026-04-01"),
             role: .pct,
@@ -1210,6 +1622,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.lockAssignment(
             on: SchedulingTestFixtures.date("2026-04-01"),
             role: .rn,
@@ -1290,6 +1703,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.regenerateDay(on: SchedulingTestFixtures.date("2026-04-01"))
 
         #expect(repository.manualSaveCallCount == 1)
@@ -1378,6 +1792,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.regenerateWeek(at: 1)
 
         #expect(repository.manualSaveCallCount == 1)
@@ -1484,6 +1899,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        hydrateForMutation(model)
         try model.regenerateSchedule()
 
         let expectedManualBlock = ScheduleBlock(
@@ -1532,6 +1948,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         try model.generateSchedule()
 
         let generatedAssignments = model.activeScheduleDays.flatMap(\.assignments)
@@ -1589,6 +2006,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: repository, workspaceState: initialState)
         )
 
+        try model.hydrate()
         try model.regenerateDay(on: SchedulingTestFixtures.date("2026-04-01"))
         try model.assignStaff(
             withID: "rn-3",
@@ -1611,6 +2029,7 @@ struct StaffSchedulerAppModelTests {
         let coordinator = ScheduleWorkspaceCoordinator(repository: repository)
         let model = StaffSchedulerAppModel(coordinator: coordinator)
 
+        try model.hydrate()
         try model.updateGenerationStartDate(SchedulingTestFixtures.date("2026-04-12"))
         try model.updateGenerationWeekCount(2)
 
@@ -2682,10 +3101,13 @@ struct StaffSchedulerAppModelTests {
             )
         )
         let coordinator = ScheduleWorkspaceCoordinator(
-            repository: InMemoryAppRepository(),
+            repository: InMemoryAppRepository(
+                initialState: WorkspaceState(generatedSchedule: generatedSchedule)
+            ),
             workspaceState: WorkspaceState(generatedSchedule: generatedSchedule)
         )
         let model = StaffSchedulerAppModel(coordinator: coordinator)
+        try model.hydrate()
         #expect(model.focusScheduleDay(on: SchedulingTestFixtures.date("2026-04-05")) == true)
 
         try model.clearSchedules()
@@ -2961,6 +3383,14 @@ struct StaffSchedulerAppModelTests {
         }
     }
 
+    private func hydrateForMutation(_ model: StaffSchedulerAppModel) {
+        do {
+            try model.hydrate()
+        } catch {
+            Issue.record("Expected workspace hydration to succeed before mutation: \(error)")
+        }
+    }
+
     private func makeSchedule(startISO: String) -> ScheduleBlock {
         ScheduleBlock(
             startDate: SchedulingTestFixtures.date(startISO),
@@ -2986,6 +3416,7 @@ struct StaffSchedulerAppModelTests {
             coordinator: ScheduleWorkspaceCoordinator(repository: InMemoryAppRepository())
         )
 
+        try model.hydrate()
         try model.updateGenerationStartDate(localSelection)
 
         #expect(DateMath.formatISODate(model.generationStartDate) == "2026-06-01")
@@ -3083,6 +3514,7 @@ private final class InMemoryAppRepository: AppRepository {
     private(set) var generatedSaveCallCount = 0
     private(set) var manualSaveCallCount = 0
     private(set) var clearCallCount = 0
+    private(set) var clearWorkspaceStateCallCount = 0
 
     init(
         initialState: WorkspaceState = .empty,
@@ -3122,6 +3554,11 @@ private final class InMemoryAppRepository: AppRepository {
     func clearSchedules() throws {
         clearCallCount += 1
         state.clearSchedules()
+    }
+
+    func clearWorkspaceState() throws {
+        clearWorkspaceStateCallCount += 1
+        state = .empty
     }
 }
 #endif

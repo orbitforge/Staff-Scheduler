@@ -6,6 +6,56 @@ protocol WorkspaceStateStore {
     func clear() throws
 }
 
+private struct WorkspaceStateImportEnvelope: Decodable {
+    let schema: WorkspaceSchema
+}
+
+enum WorkspaceStateStoreCodec {
+    static func encodeCanonicalWorkspaceState(
+        _ state: WorkspaceState,
+        encoder: JSONEncoder = JSONEncoder()
+    ) throws -> Data {
+        do {
+            _ = try state.schema.migratedToCurrent()
+        } catch WorkspaceSchemaError.unsupportedVersion(let version) {
+            throw WorkspaceStateStoreLoadError.unsupportedSchemaVersion(version)
+        }
+
+        return try encoder.encode(state)
+    }
+
+    static func decodeCanonicalWorkspaceState(
+        from data: Data,
+        decoder: JSONDecoder = JSONDecoder()
+    ) throws -> WorkspaceState {
+        do {
+            let envelope = try decoder.decode(WorkspaceStateImportEnvelope.self, from: data)
+            do {
+                _ = try envelope.schema.migratedToCurrent()
+            } catch WorkspaceSchemaError.unsupportedVersion(let version) {
+                throw WorkspaceStateStoreLoadError.unsupportedSchemaVersion(version)
+            }
+
+            return try decoder.decode(WorkspaceState.self, from: data)
+        } catch let error as WorkspaceStateStoreLoadError {
+            throw error
+        } catch {
+            throw WorkspaceStateStoreLoadError.malformedPayload(String(describing: error))
+        }
+    }
+}
+
+extension WorkspaceStateStore {
+    func exportWorkspaceState(_ state: WorkspaceState) throws -> Data {
+        try WorkspaceStateStoreCodec.encodeCanonicalWorkspaceState(state)
+    }
+
+    func importWorkspaceState(from data: Data) throws {
+        let state = try WorkspaceStateStoreCodec.decodeCanonicalWorkspaceState(from: data)
+        try save(state)
+    }
+}
+
 enum WorkspaceStateStoreLoadError: LocalizedError, Equatable, Sendable {
     case malformedPayload(String)
     case unsupportedSchemaVersion(Int)
@@ -48,7 +98,7 @@ struct FileWorkspaceStateStore: WorkspaceStateStore {
             return try decoder.decode(WorkspaceState.self, from: data)
         } catch WorkspaceSchemaError.unsupportedVersion(let version) {
             throw WorkspaceStateStoreLoadError.unsupportedSchemaVersion(version)
-        } catch let error as DecodingError {
+        } catch {
             throw WorkspaceStateStoreLoadError.malformedPayload(String(describing: error))
         }
     }
