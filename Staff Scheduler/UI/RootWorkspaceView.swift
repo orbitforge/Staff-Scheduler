@@ -131,6 +131,72 @@ enum WorkspaceExportActionState: Equatable, Sendable {
     }
 }
 
+struct ClearSchedulesConfirmation: Identifiable, Equatable, Sendable {
+    let id = "clear-schedules"
+    let title = "Clear Schedules?"
+    let detail = "This will remove the current generated and manual schedules. This action cannot be undone."
+}
+
+enum ClearSchedulesConfirmationDecision: Equatable, Sendable {
+    case confirm
+    case cancel
+}
+
+enum ClearSchedulesConfirmationActionResult: Equatable, Sendable {
+    case cancelled
+    case cleared
+}
+
+struct ClearSchedulesConfirmationAction {
+    func perform(
+        decision: ClearSchedulesConfirmationDecision,
+        clear: () -> Void
+    ) -> ClearSchedulesConfirmationActionResult {
+        guard decision == .confirm else {
+            return .cancelled
+        }
+
+        clear()
+        return .cleared
+    }
+}
+
+struct ClearSchedulesConfirmationRequest: Identifiable {
+    let confirmation: ClearSchedulesConfirmation
+    private let clear: () -> Void
+
+    init(clear: @escaping () -> Void) {
+        confirmation = ClearSchedulesConfirmation()
+        self.clear = clear
+    }
+
+    var id: String {
+        confirmation.id
+    }
+
+    func perform(
+        decision: ClearSchedulesConfirmationDecision
+    ) -> ClearSchedulesConfirmationActionResult {
+        ClearSchedulesConfirmationAction().perform(decision: decision, clear: clear)
+    }
+}
+
+struct ClearSchedulesEntryAction {
+    private let makeRequest: (@escaping () -> Void) -> ClearSchedulesConfirmationRequest
+
+    init(
+        makeRequest: @escaping (@escaping () -> Void) -> ClearSchedulesConfirmationRequest = {
+            ClearSchedulesConfirmationRequest(clear: $0)
+        }
+    ) {
+        self.makeRequest = makeRequest
+    }
+
+    func perform(clear: @escaping () -> Void) -> ClearSchedulesConfirmationRequest {
+        makeRequest(clear)
+    }
+}
+
 struct RootWorkspaceView: View {
     private enum ScheduleViewMode: String, CaseIterable, Identifiable {
         case dayCards = "Day Cards"
@@ -149,17 +215,26 @@ struct RootWorkspaceView: View {
     @State private var workspaceImportConfirmation: WorkspaceImportConfirmation?
     @State private var workspaceImportPresentation: WorkspaceImportPresentation?
     @State private var workspaceExportPresentation: WorkspaceExportPresentation?
+    @State private var clearSchedulesConfirmation: ClearSchedulesConfirmationRequest?
+    private let clearSchedulesEntryAction: ClearSchedulesEntryAction
+    private let clearSchedulesButtonBuilder: (@escaping () -> Void) -> AnyView
     @State private var humanReadableSchedulePayload: ActiveScheduleHumanReadablePayload?
     @State private var scheduleViewMode: ScheduleViewMode = .split
 
     init(
         model: StaffSchedulerAppModel = StaffSchedulerAppModel(),
         workspaceImportFileAction: WorkspaceImportFileAction = .live(),
-        workspaceExportFileAction: WorkspaceExportFileAction = .live()
+        workspaceExportFileAction: WorkspaceExportFileAction = .live(),
+        clearSchedulesEntryAction: ClearSchedulesEntryAction = ClearSchedulesEntryAction(),
+        clearSchedulesButtonBuilder: @escaping (@escaping () -> Void) -> AnyView = { action in
+            AnyView(Button("Clear Schedules", role: .destructive, action: action))
+        }
     ) {
         _model = StateObject(wrappedValue: model)
         self.workspaceImportFileAction = workspaceImportFileAction
         self.workspaceExportFileAction = workspaceExportFileAction
+        self.clearSchedulesEntryAction = clearSchedulesEntryAction
+        self.clearSchedulesButtonBuilder = clearSchedulesButtonBuilder
     }
 
     var body: some View {
@@ -217,6 +292,19 @@ struct RootWorkspaceView: View {
                             .cancel,
                             confirmation: confirmation
                         )
+                    }
+                )
+            }
+            .alert(item: $clearSchedulesConfirmation) { request in
+                let confirmation = request.confirmation
+                return Alert(
+                    title: Text(confirmation.title),
+                    message: Text(confirmation.detail),
+                    primaryButton: .destructive(Text("Clear Schedules")) {
+                        resolveClearSchedulesConfirmation(.confirm, request: request)
+                    },
+                    secondaryButton: .cancel(Text("Cancel")) {
+                        resolveClearSchedulesConfirmation(.cancel, request: request)
                     }
                 )
             }
@@ -451,6 +539,17 @@ struct RootWorkspaceView: View {
         .navigationTitle("Staffing Requirements")
     }
 
+    var clearSchedulesButton: some View {
+        clearSchedulesButtonBuilder {
+            clearSchedulesConfirmation = clearSchedulesEntryAction.perform {
+                runAction {
+                    try model.clearSchedules()
+                }
+            }
+        }
+        .disabled(model.hasSchedule == false)
+    }
+
     private var actionsSection: some View {
         Section("Actions") {
             Button("Import Workspace…") {
@@ -493,12 +592,7 @@ struct RootWorkspaceView: View {
             }
             .disabled(model.hasSchedule == false)
 
-            Button("Clear Schedules", role: .destructive) {
-                runAction {
-                    try model.clearSchedules()
-                }
-            }
-            .disabled(model.hasSchedule == false)
+            clearSchedulesButton
         }
     }
 
@@ -1424,6 +1518,14 @@ struct RootWorkspaceView: View {
         case .failed(let message):
             alertMessage = message
         }
+    }
+
+    private func resolveClearSchedulesConfirmation(
+        _ decision: ClearSchedulesConfirmationDecision,
+        request: ClearSchedulesConfirmationRequest
+    ) {
+        clearSchedulesConfirmation = nil
+        _ = request.perform(decision: decision)
     }
 
     private func exportWorkspace() {

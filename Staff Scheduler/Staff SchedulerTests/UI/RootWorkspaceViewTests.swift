@@ -1,5 +1,6 @@
 #if canImport(Testing)
 import Foundation
+import SwiftUI
 import Testing
 @testable import Staff_Scheduler
 
@@ -240,6 +241,90 @@ struct RootWorkspaceViewTests {
     }
 
     @Test
+    @MainActor
+    func clearSchedulesButtonEntryRequestsConfirmationWithoutClearing() throws {
+        let repository = RootWorkspaceViewTestRepository(
+            initialState: WorkspaceState(
+                generatedSchedule: SavedSchedule(
+                    schedule: ScheduleBlock(
+                        startDate: SchedulingTestFixtures.date("2026-04-01"),
+                        weeks: 1,
+                        days: []
+                    )
+                )
+            )
+        )
+        let model = StaffSchedulerAppModel(
+            coordinator: ScheduleWorkspaceCoordinator(repository: repository)
+        )
+        try model.hydrate()
+
+        var requestedRequest: ClearSchedulesConfirmationRequest?
+        let entryAction = ClearSchedulesEntryAction { clear in
+            let request = ClearSchedulesConfirmationRequest(clear: clear)
+            requestedRequest = request
+            return request
+        }
+        var buttonAction: (() -> Void)?
+        let buttonBuilder: (@escaping () -> Void) -> AnyView = { action in
+            buttonAction = action
+            return AnyView(EmptyView())
+        }
+        let view = RootWorkspaceView(
+            model: model,
+            clearSchedulesEntryAction: entryAction,
+            clearSchedulesButtonBuilder: buttonBuilder
+        )
+
+        _ = view.clearSchedulesButton
+        guard let buttonAction else {
+            Issue.record("Expected RootWorkspaceView to provide the Clear Schedules button action.")
+            return
+        }
+
+        buttonAction()
+
+        #expect(requestedRequest?.confirmation == ClearSchedulesConfirmation())
+        #expect(repository.clearCallCount == 0)
+        #expect(model.hasSchedule)
+    }
+
+    @Test
+    func clearSchedulesEntryCancellationPerformsZeroClears() {
+        var clearCount = 0
+
+        let request = ClearSchedulesEntryAction().perform {
+            clearCount += 1
+        }
+        let result = request.perform(decision: .cancel)
+
+        #expect(result == .cancelled)
+        #expect(clearCount == 0)
+    }
+
+    @Test
+    func clearSchedulesEntryAcceptanceClearsExactlyOnce() {
+        var clearCount = 0
+
+        let request = ClearSchedulesEntryAction().perform {
+            clearCount += 1
+        }
+        let result = request.perform(decision: .confirm)
+
+        #expect(result == .cleared)
+        #expect(clearCount == 1)
+    }
+
+    @Test
+    func clearSchedulesConfirmationDescribesTheDestructiveOperation() {
+        let confirmation = ClearSchedulesConfirmation()
+
+        #expect(confirmation.title == "Clear Schedules?")
+        #expect(confirmation.detail.contains("generated and manual schedules"))
+        #expect(confirmation.detail.contains("cannot be undone"))
+    }
+
+    @Test
     func malformedHydrationRecoveryPresentationExplainsTheRecoveryChoice() {
         let presentation = WorkspaceHydrationRecoveryPresentation(error: .malformedPayload)
 
@@ -260,6 +345,36 @@ struct RootWorkspaceViewTests {
     @Test
     func successfulHydrationHasNoRecoveryPresentation() {
         #expect(WorkspaceHydrationRecoveryPresentation(error: nil) == nil)
+    }
+}
+
+private final class RootWorkspaceViewTestRepository: AppRepository {
+    private(set) var state: WorkspaceState
+    private(set) var clearCallCount = 0
+
+    init(initialState: WorkspaceState) {
+        state = initialState
+    }
+
+    func loadWorkspaceState() throws -> WorkspaceState {
+        state
+    }
+
+    func saveWorkspaceState(_ state: WorkspaceState) throws {
+        self.state = state
+    }
+
+    func saveGeneratedSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws {
+        state.applyGeneratedSchedule(schedule, savedAt: savedAt)
+    }
+
+    func saveManualSchedule(_ schedule: ScheduleBlock, savedAt: Date) throws {
+        state.applyManualSchedule(schedule, savedAt: savedAt)
+    }
+
+    func clearSchedules() throws {
+        clearCallCount += 1
+        state.clearSchedules()
     }
 }
 #endif
